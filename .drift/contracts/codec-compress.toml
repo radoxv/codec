@@ -1,0 +1,120 @@
+drift = "0.3"
+id = "codec-compress"
+intent = "Verify independent RFC 1950 zlib and RFC 1952 gzip golden decoding, lossless round-trips across deflate/zlib/gzip/lz4_frame/snappy_frame, streaming chunked Decoder with finish() and truncation rejection, corrupted checksum rejection, incremental anti-decompression-bomb output and ratio caps, live OwnedBytes base.resources.Budget lease retention, and LZ4 Dictionary ID validation in module codec.compress."
+
+[use]
+profile = "codec-api@1"
+
+[scope]
+surface = "codec.compress"
+writes = ["out", "budget"]
+reads = []
+indirect = "none"
+
+[bind]
+code = [
+  "compress/compress.v", "compress/limits.v", "compress/deflate.v", "compress/lz4.v",
+  "compress/snappy.v", "compress/dict.v", "compress/compress_test.v",
+  "compress/compress_laws_test.v",
+]
+
+[cases.independent-zlib-and-gzip-golden-vectors-decoded]
+at = ["unit"]
+writes = ["out"]
+when.operation = "decode_golden_zlib_gzip"
+when.text_arg = "789ccb48cdc9c957c84090003a2e067d"
+when.text_secondary = "1f8b08000000000002ffcb48cdc9c957c84090008088f9e511000000"
+then.ok = true
+then.error_code = ""
+then.text_output = "hello hello hello|hello hello hello"
+
+[cases.roundtrip-all-five-standard-formats]
+at = ["unit"]
+writes = ["out"]
+when.operation = "roundtrip_all_five"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.int_output = 5
+
+[cases.streaming-decoder-1byte-chunks-finish-and-truncation]
+at = ["unit"]
+writes = ["out"]
+when.operation = "streaming_chunks_and_truncation"
+when.int_arg = 1
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.text_output = "30510"
+
+[cases.corrupt-zlib-checksum-rejected]
+at = ["unit"]
+writes = []
+when.operation = "corrupt_zlib_checksum"
+when.text_arg = "789ccb48cdc9c957c84090003a2e067e"
+then.ok = false
+then.error_code = "30509"
+then.category = "corrupt"
+
+[cases.decompression-bomb-output-cap-rejected]
+at = ["unit"]
+writes = []
+when.operation = "bomb_output_cap"
+when.int_input = 8192
+when.int_limit = 512
+then.ok = false
+then.error_code = "30505"
+then.category = "limit_exceeded"
+
+[cases.decompression-bomb-ratio-cap-rejected]
+at = ["unit"]
+writes = []
+when.operation = "bomb_ratio_cap"
+when.int_input = 8192
+when.int_limit = 4
+then.ok = false
+then.error_code = "30506"
+then.category = "limit_exceeded"
+
+[cases.budget-retains-live-output-lease-until-destroy]
+at = ["unit"]
+writes = ["out", "budget"]
+when.operation = "budget_live_retention"
+when.int_input = 256
+when.int_limit = 400
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.int_output = 0
+then.text_output = "30507"
+
+[cases.lz4-dictionary-roundtrip-and-envelope-verify]
+at = ["unit"]
+writes = ["out"]
+when.operation = "dict_roundtrip"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = true
+
+[cases.lz4-dictionary-mismatch-rejected]
+at = ["unit"]
+writes = []
+when.operation = "dict_mismatch"
+then.ok = false
+then.error_code = "30513"
+then.category = "conflict"
+
+[cases.unset-algorithm-or-invalid-limits-rejected]
+at = ["unit"]
+writes = []
+when.operation = "invalid_algo"
+then.ok = false
+then.error_code = "30501"
+then.category = "invalid_input"
+
+[approval]
+behavior_ref = "dr2b:2321267f3a1f"
+assurance_ref = "dr2a:912a445d3648"
+by = "Lukasz Radkiewicz"
+at = 2026-12-10T23:41:03Z

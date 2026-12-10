@@ -1,0 +1,120 @@
+drift = "0.3"
+id = "codec-text"
+intent = "Verify strict UTF-8 TextView validation, out-of-bounds vs mid-codepoint slicing, UAX #29 extended grapheme segmentation (GB1-GB13 including GB9c Indic, Hangul, flags, ZWJ emoji), complete UCD 16.0.0 UAX #15 normalization (.nfc/.nfd/.nfkc/.nfkd) golden bytes and idempotence, combining-run cap, explicit Locale Turkic vs ASCII comparison, and confusable non-equivalence pinned to Unicode 16.0.0 in module codec.text."
+
+[use]
+profile = "codec-api@1"
+
+[scope]
+surface = "codec.text"
+writes = ["out"]
+reads = []
+indirect = "none"
+
+[bind]
+code = [
+  "text/text.v", "text/utf8.v", "text/grapheme.v", "text/normalize.v", "text/locale.v",
+  "text/unicode_tables.v", "text/text_test.v", "text/text_laws_test.v",
+]
+
+[cases.textview-valid-utf8-and-codepoint-count]
+at = ["unit"]
+writes = []
+when.operation = "view_valid"
+when.samples = [104, 105, 226, 130, 172, 240, 159, 154, 128]
+then.ok = true
+then.error_code = ""
+then.int_output = 9
+then.int_secondary = 4
+
+[cases.textview-invalid-utf8-rejected]
+at = ["unit"]
+writes = []
+when.operation = "view_invalid_utf8"
+when.samples = [65, 237, 160, 128]
+then.ok = false
+then.error_code = "30404"
+then.category = "invalid_input"
+
+[cases.slice-bytes-mid-codepoint-rejected]
+at = ["unit"]
+writes = []
+when.operation = "slice_mid_codepoint"
+when.samples = [226, 130, 172]
+when.int_arg = 1
+then.ok = false
+then.error_code = "30405"
+then.category = "invalid_input"
+
+[cases.slice-bytes-negative-or-reversed-rejected]
+at = ["unit"]
+writes = []
+when.operation = "slice_oob"
+when.int_input = 3
+when.int_arg = 1
+then.ok = false
+then.error_code = "30406"
+then.category = "invalid_input"
+
+[cases.grapheme-uax29-exact-boundaries-and-unicode-version]
+at = ["unit"]
+writes = []
+when.operation = "grapheme_boundaries"
+then.ok = true
+then.error_code = ""
+then.int_output = 4
+then.text_output = "16.0.0|0:2,2:5,5:16,16:24"
+
+[cases.normalize-nfc-and-nfd-golden-bytes]
+at = ["unit"]
+writes = ["out"]
+when.operation = "normalize_nfc_nfd_golden"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.text_output = "c3a9|65cc81"
+
+[cases.normalize-hangul-algorithmic-roundtrip]
+at = ["unit"]
+writes = ["out"]
+when.operation = "normalize_hangul"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.int_output = 18
+
+[cases.normalize-nfkc-compatibility-golden-and-idempotence]
+at = ["unit"]
+writes = ["out"]
+when.operation = "normalize_nfkc_golden"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.text_output = "6669"
+
+[cases.combining-run-limit-exceeded-rejected]
+at = ["unit"]
+writes = []
+when.operation = "combining_run_bomb"
+when.int_input = 5
+when.int_limit = 4
+then.ok = false
+then.error_code = "30410"
+then.category = "limit_exceeded"
+then.bool_output = true
+
+[cases.locale-turkic-non-turkic-and-confusable-non-equal]
+at = ["unit"]
+writes = []
+when.operation = "locale_compare_and_confusables"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = false
+then.text_output = "30401|30409"
+
+[approval]
+behavior_ref = "dr2b:87acd68b2064"
+assurance_ref = "dr2a:efc744a65e8d"
+by = "Lukasz Radkiewicz"
+at = 2026-12-10T23:41:04Z

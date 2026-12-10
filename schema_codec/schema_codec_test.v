@@ -1,0 +1,1490 @@
+module schema_codec
+
+import base.errors
+import codec
+import codec.schema
+import kernels.bytes
+import math
+
+struct TestUserStruct {
+	id     u32    @[schema.FieldId: 1]
+	name   string @[schema.FieldId: 2]
+	active bool   @[schema.FieldId: 3]
+	score  f64    @[schema.FieldId: 4]
+	tag    []u8   @[schema.FieldId: 5]
+}
+
+fn default_codec_limits() codec.Limits {
+	return codec.Limits{
+		max_frame_bytes:   65536
+		max_nesting_depth: 16
+		max_elements:      64
+		max_string_bytes:  4096
+	}
+}
+
+fn default_schema_limits() schema.SchemaLimits {
+	return schema.SchemaLimits{
+		max_fields:     32
+		max_name_bytes: 64
+	}
+}
+
+fn to_hex(data []u8) string {
+	digits := '0123456789abcdef'
+	mut raw := unsafe { malloc_noscan(data.len * 2 + 1) }
+	for i := 0; i < data.len; i++ {
+		b := data[i]
+		unsafe {
+			raw[i * 2] = digits[b >> 4]
+			raw[i * 2 + 1] = digits[b & 0x0f]
+		}
+	}
+	unsafe {
+		raw[data.len * 2] = 0
+		return tos(raw, data.len * 2)
+	}
+}
+
+fn must_schema_ptr(name string, fields []schema.FieldSpec) &schema.Schema {
+	mut p := unsafe { &schema.Schema(vcalloc(int(sizeof(schema.Schema)))) }
+	unsafe {
+		*p = schema.new_schema(name, schema.SchemaVersion{ major: 1 }, fields, default_schema_limits()) or {
+			errors.destroy_error(err)
+			panic('unexpected new_schema failure')
+		}
+	}
+	return p
+}
+
+fn free_schema_ptr(mut p &schema.Schema) {
+	p.destroy()
+	unsafe { free(p) }
+}
+
+fn compile_ptr(s &schema.Schema, format WireFormat, determinism DeterminismPolicy, unknown UnknownFieldPolicy, limits codec.Limits) !&CompiledCodec {
+	cc := compile(s, format, determinism, unknown, limits)!
+	mut p := unsafe { &CompiledCodec(vcalloc(int(sizeof(CompiledCodec)))) }
+	unsafe {
+		*p = cc
+	}
+	return p
+}
+
+fn free_compiled_ptr(mut p &CompiledCodec) {
+	p.destroy()
+	unsafe { free(p) }
+}
+
+fn new_record_ptr(s &schema.Schema) !&Record {
+	rec := new_record(s)!
+	mut p := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	unsafe {
+		*p = rec
+	}
+	return p
+}
+
+fn decode_record_ptr(c &CompiledCodec, src []u8) !&Record {
+	rec := decode_record(c, src)!
+	mut p := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	unsafe {
+		*p = rec
+	}
+	return p
+}
+
+fn free_record_ptr(mut p &Record) {
+	p.destroy()
+	unsafe { free(p) }
+}
+
+fn test_protobuf_wire_golden_and_roundtrip() {
+	specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        'delta'
+			kind:        .i64_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          2
+			name:        'msg'
+			kind:        .string_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe { specs.free() }
+	}
+	mut s := must_schema_ptr('PbGolden', specs)
+	defer {
+		free_schema_ptr(mut s)
+	}
+	mut cc := compile_ptr(s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cc)
+	}
+	mut rec := new_record_ptr(s) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut rec)
+	}
+	rec.set_i64(1, -77) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	rec.set_string(2, 'hi') or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	enc := encode_record(cc, rec) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { enc.free() }
+	}
+	hex := to_hex(enc)
+	defer {
+		unsafe { hex.free() }
+	}
+	assert hex == '08990112026869'
+
+	mut dec := decode_record_ptr(cc, enc) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert dec.get_i64(1) or { 0 } == -77
+	assert dec.get_string_view(2) or { '' } == 'hi'
+	free_record_ptr(mut dec)
+}
+
+fn test_cbor_rfc8949_canonical_golden_with_binary16_float() {
+	specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        'delta'
+			kind:        .i64_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          2
+			name:        'msg'
+			kind:        .string_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          3
+			name:        'ratio'
+			kind:        .f64_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe { specs.free() }
+	}
+	mut s := must_schema_ptr('CborGolden', specs)
+	defer {
+		free_schema_ptr(mut s)
+	}
+	mut cc := compile_ptr(s, .cbor_rfc8949, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cc)
+	}
+	mut rec := new_record_ptr(s) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut rec)
+	}
+	rec.set_i64(1, -77) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	rec.set_string(2, 'hi') or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	rec.set_f64(3, 1.5) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	enc := encode_record(cc, rec) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { enc.free() }
+	}
+	hex := to_hex(enc)
+	defer {
+		unsafe { hex.free() }
+	}
+	assert hex == 'a301384c0262686903f93e00'
+
+	mut dec := decode_record_ptr(cc, enc) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert dec.get_i64(1) or { 0 } == -77
+	assert dec.get_string_view(2) or { '' } == 'hi'
+	assert dec.get_f64(3) or { 0.0 } == 1.5
+	free_record_ptr(mut dec)
+}
+
+fn test_canonical_determinism_order_independent() {
+	specs := [
+		schema.FieldSpec{
+			id:          10
+			name:        'a'
+			kind:        .u32_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          2
+			name:        'b'
+			kind:        .bool_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          5
+			name:        'c'
+			kind:        .bytes_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe { specs.free() }
+	}
+	mut s := must_schema_ptr('CanonOrder', specs)
+	defer {
+		free_schema_ptr(mut s)
+	}
+	mut pb := compile_ptr(s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut pb)
+	}
+	mut cb := compile_ptr(s, .cbor_rfc8949, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cb)
+	}
+
+	mut r1 := new_record_ptr(s) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut r1)
+	}
+	mut r2 := new_record_ptr(s) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut r2)
+	}
+
+	payload := [u8(0xaa), 0xbb, 0xcc]
+	defer {
+		unsafe { payload.free() }
+	}
+
+	r1.set_u64(10, 42) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	r1.set_bool(2, true) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	r1.set_bytes(5, payload) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+
+	r2.set_bytes(5, payload) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	r2.set_bool(2, true) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	r2.set_u64(10, 42) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+
+	pb1 := encode_record(pb, r1) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { pb1.free() }
+	}
+	pb2 := encode_record(pb, r2) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { pb2.free() }
+	}
+	assert bytes.equal_bytes(pb1, pb2)
+
+	cb1 := encode_record(cb, r1) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { cb1.free() }
+	}
+	cb2 := encode_record(cb, r2) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { cb2.free() }
+	}
+	assert bytes.equal_bytes(cb1, cb2)
+}
+
+fn test_unknown_field_policies_and_cross_format_rejection() {
+	specs_v2 := [
+		schema.FieldSpec{
+			id:          1
+			name:        'id'
+			kind:        .u64_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          7
+			name:        'extra'
+			kind:        .string_t
+			requirement: .optional
+		},
+	]
+	defer {
+		unsafe { specs_v2.free() }
+	}
+	specs_v1 := [
+		schema.FieldSpec{
+			id:          1
+			name:        'id'
+			kind:        .u64_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe { specs_v1.free() }
+	}
+	mut s_v2 := must_schema_ptr('UnkTest', specs_v2)
+	defer {
+		free_schema_ptr(mut s_v2)
+	}
+	mut s_v1 := must_schema_ptr('UnkTest', specs_v1)
+	defer {
+		free_schema_ptr(mut s_v1)
+	}
+
+	mut enc_v2 := compile_ptr(s_v2, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut enc_v2)
+	}
+	mut r_v2 := new_record_ptr(s_v2) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut r_v2)
+	}
+	r_v2.set_u64(1, 100) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	r_v2.set_string(7, 'ext') or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	wire := encode_record(enc_v2, r_v2) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { wire.free() }
+	}
+
+	mut rej := compile_ptr(s_v1, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut rej)
+	}
+	if mut bad := decode_record(rej, wire) {
+		bad.destroy()
+		assert false
+	} else {
+		assert err.code() == err_unknown_field
+		errors.destroy_error(err)
+	}
+
+	mut ign := compile_ptr(s_v1, .protobuf_wire, .canonical, .ignore, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut ign)
+	}
+	mut rec_ign := decode_record_ptr(ign, wire) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert rec_ign.unknown_count() == 0
+	free_record_ptr(mut rec_ign)
+
+	mut pres := compile_ptr(s_v1, .protobuf_wire, .canonical, .preserve, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut pres)
+	}
+	mut rec_pres := decode_record_ptr(pres, wire) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut rec_pres)
+	}
+	assert rec_pres.unknown_count() == 1
+	uv := rec_pres.unknown_at(0) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert uv.source_format == .protobuf_wire
+	assert uv.field_id == 7
+	assert uv.wire_type == 2
+
+	reencoded := encode_record(pres, rec_pres) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { reencoded.free() }
+	}
+	assert bytes.equal_bytes(reencoded, wire)
+
+	mut cbor_pres := compile_ptr(s_v1, .cbor_rfc8949, .canonical, .preserve, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cbor_pres)
+	}
+	if bad_cross := encode_record(cbor_pres, rec_pres) {
+		unsafe { bad_cross.free() }
+		assert false
+	} else {
+		assert err.code() == err_incompatible_migration
+		errors.destroy_error(err)
+	}
+}
+
+fn test_missing_required_and_wire_rejections() {
+	specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        'req'
+			kind:        .u32_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe { specs.free() }
+	}
+	mut s := must_schema_ptr('ReqTest', specs)
+	defer {
+		free_schema_ptr(mut s)
+	}
+	mut pb := compile_ptr(s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut pb)
+	}
+	mut cb := compile_ptr(s, .cbor_rfc8949, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cb)
+	}
+
+	mut rec := new_record_ptr(s) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut rec)
+	}
+	if bad := encode_record(pb, rec) {
+		unsafe { bad.free() }
+		assert false
+	} else {
+		assert err.code() == err_missing_required
+		errors.destroy_error(err)
+	}
+
+	empty_pb := []u8{}
+	if mut bad_dec := decode_record(pb, empty_pb) {
+		bad_dec.destroy()
+		assert false
+	} else {
+		assert err.code() == err_missing_required
+		errors.destroy_error(err)
+	}
+
+	indef_cbor := [u8(0xbf), 0xff]
+	defer {
+		unsafe { indef_cbor.free() }
+	}
+	if mut bad_cbor := decode_record(cb, indef_cbor) {
+		bad_cbor.destroy()
+		assert false
+	} else {
+		assert err.code() == err_non_canonical
+		errors.destroy_error(err)
+	}
+
+	pb_group := [u8(11), 12]
+	defer {
+		unsafe { pb_group.free() }
+	}
+	if mut bad_grp := decode_record(pb, pb_group) {
+		bad_grp.destroy()
+		assert false
+	} else {
+		assert err.code() == err_corrupt_wire
+		errors.destroy_error(err)
+	}
+}
+
+fn test_cbor_float_edge_cases_and_canonical_strictness() {
+	specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        'f'
+			kind:        .f64_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe { specs.free() }
+	}
+	mut s := must_schema_ptr('CborFloats', specs)
+	defer {
+		free_schema_ptr(mut s)
+	}
+	mut cb := compile_ptr(s, .cbor_rfc8949, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cb)
+	}
+	mut rec := new_record_ptr(s) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut rec)
+	}
+
+	// -0.0 -> a1 01 f9 80 00
+	rec.set_f64(1, math.f64_from_bits(u64(0x8000000000000000))) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	neg_zero := encode_record(cb, rec) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { neg_zero.free() }
+	}
+	exp_nz := [u8(0xa1), 0x01, 0xf9, 0x80, 0x00]
+	defer {
+		unsafe { exp_nz.free() }
+	}
+	assert bytes.equal_bytes(neg_zero, exp_nz)
+	mut dec_nz := decode_record_ptr(cb, neg_zero) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert math.f64_bits(dec_nz.get_f64(1) or { 1.0 }) == u64(0x8000000000000000)
+	free_record_ptr(mut dec_nz)
+
+	// +Inf -> a1 01 f9 7c 00
+	rec.set_f64(1, math.inf(1)) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	pos_inf := encode_record(cb, rec) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { pos_inf.free() }
+	}
+	exp_inf := [u8(0xa1), 0x01, 0xf9, 0x7c, 0x00]
+	defer {
+		unsafe { exp_inf.free() }
+	}
+	assert bytes.equal_bytes(pos_inf, exp_inf)
+
+	// NaN -> a1 01 f9 7e 00
+	rec.set_f64(1, math.nan()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	nan_enc := encode_record(cb, rec) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { nan_enc.free() }
+	}
+	exp_nan := [u8(0xa1), 0x01, 0xf9, 0x7e, 0x00]
+	defer {
+		unsafe { exp_nan.free() }
+	}
+	assert bytes.equal_bytes(nan_enc, exp_nan)
+
+	// Non-canonical float64 encoding of 1.5 in canonical mode -> 30312
+	non_canon_f64 := [u8(0xa1), 0x01, 0xfb, 0x3f, 0xf8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+	defer {
+		unsafe { non_canon_f64.free() }
+	}
+	if mut bad := decode_record(cb, non_canon_f64) {
+		bad.destroy()
+		assert false
+	} else {
+		assert err.code() == err_non_canonical
+		errors.destroy_error(err)
+	}
+
+	// Duplicate CBOR map key -> 30311
+	dup_cbor := [u8(0xa2), 0x01, 0xf9, 0x3e, 0x00, 0x01, 0xf9, 0x3e, 0x00]
+	defer {
+		unsafe { dup_cbor.free() }
+	}
+	if mut bad_dup := decode_record(cb, dup_cbor) {
+		bad_dup.destroy()
+		assert false
+	} else {
+		assert err.code() == err_duplicate_field
+		errors.destroy_error(err)
+	}
+}
+
+fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
+	src_specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        'id'
+			kind:        .i32_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          2
+			name:        'legacy'
+			kind:        .string_t
+			requirement: .optional
+		},
+	]
+	defer {
+		unsafe { src_specs.free() }
+	}
+	dst_specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        'id'
+			kind:        .i64_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          3
+			name:        'version'
+			kind:        .u32_t
+			requirement: .required
+			default_val: schema.ScalarDefault{
+				kind:  .u64_val
+				u64_v: 99
+			}
+		},
+	]
+	defer {
+		unsafe { dst_specs.free() }
+	}
+	mut src_s := must_schema_ptr('Mig', src_specs)
+	defer {
+		free_schema_ptr(mut src_s)
+	}
+	mut dst_s := must_schema_ptr('Mig', dst_specs)
+	defer {
+		free_schema_ptr(mut dst_s)
+	}
+
+	if mut bad_mig := plan_migration(src_s, dst_s, .forbid_lossy, .allow_widening) {
+		bad_mig.destroy()
+		assert false
+	} else {
+		assert err.code() == err_lossy_forbidden
+		errors.destroy_error(err)
+	}
+
+	mut mig := unsafe { &Migration(vcalloc(int(sizeof(Migration)))) }
+	unsafe {
+		*mig = plan_migration(src_s, dst_s, .allow_lossy, .allow_widening) or {
+			errors.destroy_error(err)
+			free(mig)
+			assert false
+			return
+		}
+	}
+	assert mig.is_lossy()
+	exp_drop := [u32(2)]
+	defer {
+		unsafe { exp_drop.free() }
+	}
+	assert mig.dropped_field_ids() == exp_drop
+
+	mut old_rec := new_record_ptr(src_s) or {
+		errors.destroy_error(err)
+		mig.destroy()
+		unsafe { free(mig) }
+		assert false
+		return
+	}
+	defer {
+		old_rec.destroy()
+		old_rec.destroy() // idempotent
+		unsafe { free(old_rec) }
+	}
+	old_rec.set_i64(1, -42) or {
+		errors.destroy_error(err)
+		mig.destroy()
+		unsafe { free(mig) }
+		assert false
+		return
+	}
+	// Overwrite string twice to verify 0 leaks under -gc none
+	old_rec.set_string(2, 'first-heap-string-value') or {
+		errors.destroy_error(err)
+		mig.destroy()
+		unsafe { free(mig) }
+		assert false
+		return
+	}
+	old_rec.set_string(2, 'second-heap-string-value') or {
+		errors.destroy_error(err)
+		mig.destroy()
+		unsafe { free(mig) }
+		assert false
+		return
+	}
+
+	mut new_rec := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	unsafe {
+		*new_rec = mig.apply(old_rec) or {
+			errors.destroy_error(err)
+			free(new_rec)
+			mig.destroy()
+			free(mig)
+			assert false
+			return
+		}
+	}
+	mig.destroy()
+	mig.destroy() // idempotent
+	unsafe { free(mig) }
+	assert new_rec.get_i64(1) or { 0 } == -42
+	assert new_rec.get_u64(3) or { 0 } == 99
+	assert old_rec.get_string_view(2) or { '' } == 'second-heap-string-value'
+	free_record_ptr(mut new_rec)
+
+	// Struct round-trip + partial decode failure leak test
+	mut st_s := unsafe { &schema.Schema(vcalloc(int(sizeof(schema.Schema)))) }
+	unsafe {
+		*st_s = schema.of[TestUserStruct]('TestUserStruct', schema.SchemaVersion{ major: 1 },
+			.explicit_attr_only, default_schema_limits()) or {
+			errors.destroy_error(err)
+			free(st_s)
+			assert false
+			return
+		}
+	}
+	defer {
+		free_schema_ptr(mut st_s)
+	}
+	mut cc := compile_ptr(st_s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		cc.destroy()
+		cc.destroy() // idempotent
+		unsafe { free(cc) }
+	}
+	tag_bytes := [u8(1), 2, 3, 4]
+	defer {
+		unsafe { tag_bytes.free() }
+	}
+	u := TestUserStruct{
+		id:     77
+		name:   'alice-heap-name'
+		active: true
+		score:  3.25
+		tag:    tag_bytes
+	}
+	st_wire := encode_struct(cc, u) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { st_wire.free() }
+	}
+	mut dec_u := decode_struct[TestUserStruct](cc, st_wire) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe {
+			dec_u.name.free()
+			dec_u.tag.free()
+		}
+	}
+	assert dec_u.id == 77
+	assert dec_u.name == 'alice-heap-name'
+	assert dec_u.active
+	assert dec_u.score == 3.25
+	assert bytes.equal_bytes(dec_u.tag, tag_bytes)
+
+	// Truncated wire after string field (field 2) to verify partial decode frees dec_u.name with 0 leaks
+	trunc := st_wire[..st_wire.len - 2]
+	if bad_u := decode_struct[TestUserStruct](cc, trunc) {
+		unsafe {
+			bad_u.name.free()
+			bad_u.tag.free()
+		}
+		assert false
+	} else {
+		errors.destroy_error(err)
+	}
+}
+
+fn test_encode_into_atomicity_and_protobuf_id_constraints() {
+	bad_specs := [
+		schema.FieldSpec{
+			id:          19000
+			name:        'reserved'
+			kind:        .u32_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe { bad_specs.free() }
+	}
+	mut bad_s := must_schema_ptr('BadPbId', bad_specs)
+	defer {
+		free_schema_ptr(mut bad_s)
+	}
+	if mut bad_cc := compile(bad_s, .protobuf_wire, .canonical, .reject, default_codec_limits()) {
+		bad_cc.destroy()
+		assert false
+	} else {
+		assert err.code() == err_schema_invalid
+		errors.destroy_error(err)
+	}
+
+	specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        'x'
+			kind:        .u64_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe { specs.free() }
+	}
+	mut s := must_schema_ptr('Atom', specs)
+	defer {
+		free_schema_ptr(mut s)
+	}
+	mut cc := compile_ptr(s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cc)
+	}
+	mut rec := new_record_ptr(s) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut rec)
+	}
+	rec.set_u64(1, 0x123456) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	mut tiny := [u8(0xaa), 0xbb]
+	defer {
+		unsafe { tiny.free() }
+	}
+	if _ := encode_record_into(cc, rec, mut tiny) {
+		assert false
+	} else {
+		assert err.code() == err_buffer_too_small
+		errors.destroy_error(err)
+	}
+	assert tiny[0] == 0xaa
+	assert tiny[1] == 0xbb
+}
+
+fn test_canonical_out_of_order_and_nested_unknown_cbor() {
+	specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        'a'
+			kind:        .u32_t
+			requirement: .optional
+		},
+		schema.FieldSpec{
+			id:          2
+			name:        'b'
+			kind:        .u32_t
+			requirement: .optional
+		},
+	]
+	defer {
+		unsafe { specs.free() }
+	}
+	mut s := must_schema_ptr('OrderTest', specs)
+	defer {
+		free_schema_ptr(mut s)
+	}
+	mut cb_canon := compile_ptr(s, .cbor_rfc8949, .canonical, .preserve, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cb_canon)
+	}
+	mut cb_std := compile_ptr(s, .cbor_rfc8949, .standard, .preserve, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cb_std)
+	}
+	mut pb_canon := compile_ptr(s, .protobuf_wire, .canonical, .preserve, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut pb_canon)
+	}
+
+	// Out-of-order canonical CBOR: {2: 5, 1: 7} -> a2 02 05 01 07
+	ooo_cbor := [u8(0xa2), 0x02, 0x05, 0x01, 0x07]
+	defer {
+		unsafe { ooo_cbor.free() }
+	}
+	if mut bad := decode_record(cb_canon, ooo_cbor) {
+		bad.destroy()
+		assert false
+	} else {
+		assert err.code() == err_non_canonical
+		errors.destroy_error(err)
+	}
+
+	// Out-of-order canonical Protobuf: field 2 = 5, field 1 = 7 -> 10 05 08 07
+	ooo_pb := [u8(0x10), 0x05, 0x08, 0x07]
+	defer {
+		unsafe { ooo_pb.free() }
+	}
+	if mut bad := decode_record(pb_canon, ooo_pb) {
+		bad.destroy()
+		assert false
+	} else {
+		assert err.code() == err_non_canonical
+		errors.destroy_error(err)
+	}
+
+	// Standard preserve -> canonical re-emit: valid sorted nested unknown CBOR map
+	// {1: 1, 99: {1: 10, 2: 20}} -> a2 01 01 18 63 a2 01 0a 02 14
+	valid_nested := [u8(0xa2), 0x01, 0x01, 0x18, 0x63, 0xa2, 0x01, 0x0a, 0x02, 0x14]
+	defer {
+		unsafe { valid_nested.free() }
+	}
+	mut r_ok := decode_record_ptr(cb_std, valid_nested) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut r_ok)
+	}
+	re_ok := encode_record(cb_canon, r_ok) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { re_ok.free() }
+	}
+	assert bytes.equal_bytes(re_ok, valid_nested)
+
+	// Standard preserve -> canonical re-emit: reversed-key nested unknown CBOR map
+	// {1: 1, 99: {2: 20, 1: 10}} -> a2 01 01 18 63 a2 02 14 01 0a
+	rev_nested := [u8(0xa2), 0x01, 0x01, 0x18, 0x63, 0xa2, 0x02, 0x14, 0x01, 0x0a]
+	defer {
+		unsafe { rev_nested.free() }
+	}
+	mut r_rev := decode_record_ptr(cb_std, rev_nested) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut r_rev)
+	}
+	if bad_re := encode_record(cb_canon, r_rev) {
+		unsafe { bad_re.free() }
+		assert false
+	} else {
+		assert err.code() == err_non_canonical
+		errors.destroy_error(err)
+	}
+
+	// Standard preserve -> canonical re-emit: invalid UTF-8 nested text in unknown CBOR item
+	// {1: 1, 99: text(0xff)} -> a2 01 01 18 63 61 ff
+	bad_utf8_nested := [u8(0xa2), 0x01, 0x01, 0x18, 0x63, 0x61, 0xff]
+	defer {
+		unsafe { bad_utf8_nested.free() }
+	}
+	mut r_utf8 := decode_record_ptr(cb_std, bad_utf8_nested) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut r_utf8)
+	}
+	if bad_re2 := encode_record(cb_canon, r_utf8) {
+		unsafe { bad_re2.free() }
+		assert false
+	} else {
+		assert err.code() == err_invalid_utf8
+		errors.destroy_error(err)
+	}
+}
+
+fn test_protobuf_bitwidth_overflow_boundaries() {
+	specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        's8'
+			kind:        .i8_t
+			requirement: .optional
+		},
+		schema.FieldSpec{
+			id:          2
+			name:        'u8f'
+			kind:        .u8_t
+			requirement: .optional
+		},
+		schema.FieldSpec{
+			id:          3
+			name:        's16'
+			kind:        .i16_t
+			requirement: .optional
+		},
+		schema.FieldSpec{
+			id:          4
+			name:        'u16f'
+			kind:        .u16_t
+			requirement: .optional
+		},
+		schema.FieldSpec{
+			id:          5
+			name:        's32'
+			kind:        .i32_t
+			requirement: .optional
+		},
+		schema.FieldSpec{
+			id:          6
+			name:        'u32f'
+			kind:        .u32_t
+			requirement: .optional
+		},
+	]
+	defer {
+		unsafe { specs.free() }
+	}
+	mut s := must_schema_ptr('PbBounds', specs)
+	defer {
+		free_schema_ptr(mut s)
+	}
+	mut pb := compile_ptr(s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut pb)
+	}
+
+	// Each payload is one out-of-range varint for its field width
+	cases := [
+		[u8(0x08), 0x80, 0x02], // i8: 128
+		[u8(0x08), 0x81, 0x02], // i8: -129
+		[u8(0x10), 0x80, 0x02], // u8: 256
+		[u8(0x18), 0x80, 0x80, 0x04], // i16: 32768
+		[u8(0x18), 0x81, 0x80, 0x04], // i16: -32769
+		[u8(0x20), 0x80, 0x80, 0x04], // u16: 65536
+		[u8(0x28), 0x80, 0x80, 0x80, 0x80, 0x10], // i32: 2147483648
+		[u8(0x28), 0x81, 0x80, 0x80, 0x80, 0x10], // i32: -2147483649
+		[u8(0x30), 0x80, 0x80, 0x80, 0x80, 0x10], // u32: 4294967296
+	]
+	defer {
+		for c_arr in cases {
+			unsafe { c_arr.free() }
+		}
+		unsafe { cases.free() }
+	}
+	for wire in cases {
+		if mut bad := decode_record(pb, wire) {
+			bad.destroy()
+			assert false
+		} else {
+			assert err.code() == err_corrupt_wire
+			errors.destroy_error(err)
+		}
+	}
+}
+
+fn test_cbor_subnormal_half_precision() {
+	specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        'f'
+			kind:        .f64_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe { specs.free() }
+	}
+	mut s := must_schema_ptr('CborSubnormal', specs)
+	defer {
+		free_schema_ptr(mut s)
+	}
+	mut cb := compile_ptr(s, .cbor_rfc8949, .canonical, .reject, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cb)
+	}
+	mut rec := new_record_ptr(s) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut rec)
+	}
+
+	// Smallest positive half-precision subnormal: 2^-24 -> a1 01 f9 00 01
+	sub_f16 := math.ldexp(1.0, -24)
+	rec.set_f64(1, sub_f16) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	enc_f16 := encode_record(cb, rec) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { enc_f16.free() }
+	}
+	exp_f16 := [u8(0xa1), 0x01, 0xf9, 0x00, 0x01]
+	defer {
+		unsafe { exp_f16.free() }
+	}
+	assert bytes.equal_bytes(enc_f16, exp_f16)
+	mut dec_f16 := decode_record_ptr(cb, enc_f16) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert dec_f16.get_f64(1) or { 0.0 } == sub_f16
+	free_record_ptr(mut dec_f16)
+
+	// 2^-25 is exact in binary32 (0xfa) but not binary16 (0xf9)
+	sub_f32 := math.ldexp(1.0, -25)
+	rec.set_f64(1, sub_f32) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	enc_f32 := encode_record(cb, rec) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { enc_f32.free() }
+	}
+	assert enc_f32.len == 7 && enc_f32[2] == 0xfa
+	mut dec_f32 := decode_record_ptr(cb, enc_f32) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert dec_f32.get_f64(1) or { 0.0 } == sub_f32
+	free_record_ptr(mut dec_f32)
+
+	// 1.0 + 2^-30 requires binary64 (0xfb)
+	val_f64 := 1.0 + math.ldexp(1.0, -30)
+	rec.set_f64(1, val_f64) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	enc_f64 := encode_record(cb, rec) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe { enc_f64.free() }
+	}
+	assert enc_f64.len == 11 && enc_f64[2] == 0xfb
+	mut dec_f64 := decode_record_ptr(cb, enc_f64) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert dec_f64.get_f64(1) or { 0.0 } == val_f64
+	free_record_ptr(mut dec_f64)
+}
+
+fn test_migration_mismatch_and_forbid_lossy_unknowns() {
+	specs_v1 := [
+		schema.FieldSpec{
+			id:          1
+			name:        'id'
+			kind:        .u64_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe { specs_v1.free() }
+	}
+	specs_other := [
+		schema.FieldSpec{
+			id:          1
+			name:        'other_id'
+			kind:        .u64_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe { specs_other.free() }
+	}
+	specs_v2 := [
+		schema.FieldSpec{
+			id:          1
+			name:        'id'
+			kind:        .u64_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          2
+			name:        'extra'
+			kind:        .u32_t
+			requirement: .optional
+		},
+	]
+	defer {
+		unsafe { specs_v2.free() }
+	}
+	mut s1 := must_schema_ptr('MigV1', specs_v1)
+	defer {
+		free_schema_ptr(mut s1)
+	}
+	mut s_other := must_schema_ptr('MigOther', specs_other)
+	defer {
+		free_schema_ptr(mut s_other)
+	}
+	mut s2 := must_schema_ptr('MigV2', specs_v2)
+	defer {
+		free_schema_ptr(mut s2)
+	}
+
+	mut mig := unsafe { &Migration(vcalloc(int(sizeof(Migration)))) }
+	unsafe {
+		*mig = plan_migration(s1, s2, .forbid_lossy, .exact_only) or {
+			errors.destroy_error(err)
+			free(mig)
+			assert false
+			return
+		}
+	}
+	defer {
+		mig.destroy()
+		unsafe { free(mig) }
+	}
+
+	// Mismatched source schema fingerprint -> err_schema_invalid, source unchanged
+	mut rec_other := new_record_ptr(s_other) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut rec_other)
+	}
+	rec_other.set_u64(1, 555) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	if mut bad_mig := mig.apply(rec_other) {
+		bad_mig.destroy()
+		assert false
+	} else {
+		assert err.code() == err_schema_invalid
+		errors.destroy_error(err)
+	}
+	assert rec_other.get_u64(1) or { 0 } == 555
+
+	// Record carrying preserved unknown field rejected under .forbid_lossy (30313)
+	mut pres := compile_ptr(s1, .cbor_rfc8949, .canonical, .preserve, default_codec_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut pres)
+	}
+	wire_with_unk := [u8(0xa2), 0x01, 0x07, 0x18, 0x63, 0x09]
+	defer {
+		unsafe { wire_with_unk.free() }
+	}
+	mut rec_unk := decode_record_ptr(pres, wire_with_unk) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut rec_unk)
+	}
+	assert rec_unk.unknown_count() == 1
+	if mut bad_lossy := mig.apply(rec_unk) {
+		bad_lossy.destroy()
+		assert false
+	} else {
+		assert err.code() == err_lossy_forbidden
+		errors.destroy_error(err)
+	}
+}

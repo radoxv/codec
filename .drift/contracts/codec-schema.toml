@@ -1,0 +1,112 @@
+drift = "0.3"
+id = "codec-schema"
+intent = "Verify authoritative schema construction, compile-time reflection of[T] with @[schema.FieldId: N], byte-exact order-independent FIPS 180-4 SHA-256 fingerprinting, duplicate/zero ID rejection, directional backward/forward/full compatibility with asymmetric widening, SchemaDiff, and base.validate reporting in module codec.schema."
+
+[use]
+profile = "codec-api@1"
+
+[scope]
+surface = "codec.schema"
+writes = ["report"]
+reads = []
+indirect = "none"
+
+[bind]
+code = [
+  "schema/schema.v", "schema/fingerprint.v", "schema/compat.v", "schema/reflect.v",
+  "schema/schema_test.v", "schema/schema_laws_test.v",
+]
+
+[cases.fingerprint-golden-sha256-and-permutation-invariance]
+at = ["unit"]
+writes = []
+when.operation = "fingerprint_golden"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.text_output = "9c1d09811583de15f566109b28ae7c272a1e478be3c2064c5c942f63df1e88d1"
+
+[cases.reflect-of-struct-explicit-field-ids]
+at = ["unit"]
+writes = []
+when.operation = "reflect_explicit_ids"
+then.ok = true
+then.error_code = ""
+then.int_output = 3
+then.text_output = "10:sensor_id|20:reading|30:active"
+
+[cases.zero-field-id-rejected]
+at = ["unit"]
+writes = []
+when.operation = "reject_zero_id"
+then.ok = false
+then.error_code = "30105"
+then.category = "invalid_input"
+
+[cases.duplicate-field-id-rejected]
+at = ["unit"]
+writes = []
+when.operation = "reject_duplicate_id"
+then.ok = false
+then.error_code = "30106"
+then.category = "conflict"
+
+[cases.duplicate-field-name-rejected]
+at = ["unit"]
+writes = []
+when.operation = "reject_duplicate_name"
+then.ok = false
+then.error_code = "30107"
+then.category = "conflict"
+
+[cases.backward-compat-rejects-new-required-without-default]
+at = ["unit"]
+writes = []
+when.operation = "compat_new_required"
+when.flag = false
+then.ok = true
+then.error_code = ""
+then.bool_output = false
+then.int_output = 1
+
+[cases.backward-compat-allows-new-optional-or-defaulted-field]
+at = ["unit"]
+writes = []
+when.operation = "compat_new_optional_and_default"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = true
+
+[cases.forward-compat-rejects-removing-required-field]
+at = ["unit"]
+writes = []
+when.operation = "compat_drop_required"
+then.ok = true
+then.error_code = ""
+then.bool_output = false
+then.int_output = 1
+
+[cases.widening-backward-allowed-but-forward-rejected]
+at = ["unit"]
+writes = []
+when.operation = "compat_widening_asymmetry"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = false
+
+[cases.schema-diff-and-validate-report]
+at = ["unit"]
+writes = ["report"]
+when.operation = "diff_and_validate_report"
+then.ok = true
+then.error_code = ""
+then.int_output = 0
+then.text_output = "1|1|1"
+
+[approval]
+behavior_ref = "dr2b:d6247759b5a7"
+assurance_ref = "dr2a:8c796b51370f"
+by = "Lukasz Radkiewicz"
+at = 2026-12-10T23:41:04Z

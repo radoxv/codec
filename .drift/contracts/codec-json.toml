@@ -1,0 +1,119 @@
+drift = "0.3"
+id = "codec-json"
+intent = "Verify strict RFC 8259 JSON tokenization (exact 9-token stream + EOF), structural-index JsonView decoded-key lookup, UTF-8 BOM and lone/reversed UTF-16 surrogate rejection, nesting depth caps, decoded-key duplicate policies (.reject vs .last_wins), exact integer/1e309 numeric checks, typed decode[T], schema validation, and canonical sorted-key encoding in module codec.json."
+
+[use]
+profile = "codec-api@1"
+
+[scope]
+surface = "codec.json"
+writes = ["out", "cursor"]
+reads = []
+indirect = "none"
+
+[bind]
+code = [
+  "json/json.v", "json/tokenizer.v", "json/view.v", "json/encoder.v", "json/schema_validate.v",
+  "json/json_test.v", "json/json_laws_test.v",
+]
+
+[cases.tokenizer-streams-exact-9-tokens-and-eof]
+at = ["unit"]
+writes = ["cursor"]
+when.operation = "tokenize_valid"
+when.text_arg = "{\"a\":1,\"b\":[true,null]}"
+then.ok = true
+then.error_code = ""
+then.int_output = 9
+then.bool_output = true
+then.text_output = "object_start,key_name,number_lit,key_name,array_start,bool_true,null_lit,array_end,object_end"
+
+[cases.utf8-bom-rejected]
+at = ["unit"]
+writes = []
+when.operation = "parse_bom"
+then.ok = false
+then.error_code = "30205"
+then.category = "invalid_input"
+
+[cases.invalid-utf8-input-rejected]
+at = ["unit"]
+writes = []
+when.operation = "parse_invalid_utf8"
+when.samples = [34, 192, 175, 34]
+then.ok = false
+then.error_code = "30204"
+then.category = "invalid_input"
+
+[cases.lone-high-low-and-reversed-surrogates-rejected]
+at = ["unit"]
+writes = []
+when.operation = "parse_surrogate"
+when.text_arg = "\"\\uD800\""
+then.ok = false
+then.error_code = "30208"
+then.category = "corrupt"
+
+[cases.valid-surrogate-pair-unescaped-to-utf8]
+at = ["unit"]
+writes = ["out"]
+when.operation = "unescape_string"
+when.text_arg = "\"\\uD83D\\uDE00\""
+then.ok = true
+then.error_code = ""
+then.int_output = 4
+then.text_output = "f09f9880"
+
+[cases.depth-limit-accepts-exact-n-rejects-n-plus-1]
+at = ["unit"]
+writes = []
+when.operation = "parse_depth_boundary"
+when.int_limit = 4
+then.ok = false
+then.error_code = "30210"
+then.category = "limit_exceeded"
+then.bool_output = true
+
+[cases.escaped-duplicate-key-reject-vs-last-wins]
+at = ["unit"]
+writes = []
+when.operation = "duplicate_escaped_keys"
+when.text_arg = "{\"\\u0061\":1,\"a\":2}"
+then.ok = true
+then.error_code = ""
+then.int_output = 2
+then.text_output = "30212"
+
+[cases.numeric-u64-vs-i64-and-1e309-overflow-rejected]
+at = ["unit"]
+writes = []
+when.operation = "numeric_boundaries"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.text_output = "30209|30214"
+
+[cases.typed-decode-and-schema-validation]
+at = ["unit"]
+writes = []
+when.operation = "decode_and_validate_schema"
+when.text_arg = "{\"sensor_id\":42,\"reading\":19.5}"
+then.ok = true
+then.error_code = ""
+then.int_output = 42
+then.bool_output = true
+
+[cases.canonical-encoder-sorts-decoded-keys-and-rejects-nan]
+at = ["unit"]
+writes = ["out"]
+when.operation = "canonical_encode_and_nan"
+when.text_arg = "{\"z\":1,\"\\u0061\":{\"d\":4,\"b\":2}}"
+then.ok = true
+then.error_code = ""
+then.text_output = "{\"a\":{\"b\":2,\"d\":4},\"z\":1}|30214"
+
+[approval]
+behavior_ref = "dr2b:562b6e39251c"
+assurance_ref = "dr2a:461e218f06c1"
+by = "Lukasz Radkiewicz"
+at = 2026-12-10T23:41:04Z

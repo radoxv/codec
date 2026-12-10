@@ -1,0 +1,114 @@
+drift = "0.3"
+id = "codec-interop"
+intent = "Verify normative C ABI negotiation (CodecAbiDescriptor including high-bit layout_hash), schema-derived LP64/LLP64 CAbiLayout with golden offsets and FNV-1a hash, matching-allocator ForeignBuffer once-only free, trust-acknowledged load_native_trusted fail-closed boundary, bounded NUL-terminated C string marshalling, and zero-unwind CodecAbiArg CallFrame/AbiStatus mapping in module codec.interop."
+
+[use]
+profile = "codec-api@1"
+
+[scope]
+surface = "codec.interop"
+writes = ["out", "foreign_free"]
+reads = []
+indirect = "none"
+
+[bind]
+code = [
+  "interop/codec_abi.h", "interop/interop.v", "interop/abi.v", "interop/foreign_buffer.v",
+  "interop/native_loader.v", "interop/marshal.v", "interop/interop_test.v",
+  "interop/interop_laws_test.v",
+]
+
+[cases.abi-version-directional-minor-compatibility]
+at = ["unit"]
+writes = []
+when.operation = "abi_compat"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = false
+
+[cases.abi-version-high-bit-layout-hash-mismatch-rejected]
+at = ["unit"]
+writes = []
+when.operation = "abi_high_bit_mismatch"
+then.ok = false
+then.error_code = "30603"
+then.category = "conflict"
+
+[cases.c-abi-layout-golden-offsets-and-fnv1a-hash]
+at = ["unit"]
+writes = []
+when.operation = "c_abi_layout_golden"
+then.ok = true
+then.error_code = ""
+then.int_output = 24
+then.int_secondary = 8
+then.text_output = "0,8,16|5aff2e12674f079a"
+
+[cases.c-abi-layout-rejects-v-managed-string-field]
+at = ["unit"]
+writes = []
+when.operation = "c_abi_layout_string_rejected"
+then.ok = false
+then.error_code = "30604"
+then.category = "unsupported"
+
+[cases.foreign-buffer-matching-free-called-once-and-post-close-rejected]
+at = ["unit"]
+writes = ["out", "foreign_free"]
+when.operation = "foreign_buffer_once"
+then.ok = true
+then.error_code = ""
+then.int_output = 1
+then.bool_output = true
+then.text_output = "30607"
+
+[cases.foreign-buffer-nil-free-fn-rejected]
+at = ["unit"]
+writes = []
+when.operation = "foreign_buffer_nil_free"
+then.ok = false
+then.error_code = "30606"
+then.category = "invalid_input"
+
+[cases.load-native-trusted-requires-non-isolation-ack]
+at = ["unit"]
+writes = []
+when.operation = "load_without_ack"
+then.ok = false
+then.error_code = "30608"
+then.category = "invalid_input"
+
+[cases.load-native-trusted-missing-library-fails-cleanly]
+at = ["unit"]
+writes = []
+when.operation = "load_missing_lib"
+then.ok = false
+then.error_code = "30609"
+then.category = "unavailable"
+
+[cases.c-nul-terminated-rejects-interior-nul-atomically]
+at = ["unit"]
+writes = []
+when.operation = "c_nul_interior_rejected"
+then.ok = false
+then.error_code = "30611"
+then.category = "invalid_input"
+then.text_output = "AAAA"
+
+[cases.call-frame-zero-unwind-c-abi-arg-roundtrip]
+at = ["unit"]
+writes = ["out"]
+when.operation = "call_frame_roundtrip"
+when.int_input = 17
+when.int_arg = 25
+then.ok = true
+then.error_code = ""
+then.int_output = 42
+then.text_output = "-1|-6|-10|-11"
+
+[approval]
+behavior_ref = "dr2b:b6cf74db8d08"
+assurance_ref = "dr2a:e284b0661fea"
+by = "Lukasz Radkiewicz"
+at = 2026-12-10T23:41:04Z

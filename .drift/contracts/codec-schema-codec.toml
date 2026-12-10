@@ -1,0 +1,120 @@
+drift = "0.3"
+id = "codec-schema-codec"
+intent = "Verify schema-driven Protobuf wire and RFC 8949 section 4.2 CBOR encoding/decoding against independent golden bytes, canonical order-independent determinism, unknown-field policies (.reject/.ignore/.preserve with re-emission), CBOR canonical strictness, missing required field enforcement, and explicit lossy vs non-lossy migrations with ScalarDefault in module codec.schema_codec."
+
+[use]
+profile = "codec-api@1"
+
+[scope]
+surface = "codec.schema_codec"
+writes = ["out"]
+reads = []
+indirect = "none"
+
+[bind]
+code = [
+  "schema_codec/schema_codec.v", "schema_codec/protobuf_wire.v", "schema_codec/cbor.v",
+  "schema_codec/migration.v", "schema_codec/schema_codec_test.v",
+  "schema_codec/schema_codec_laws_test.v",
+]
+
+[cases.protobuf-wire-golden-encode-and-decode]
+at = ["unit"]
+writes = ["out"]
+when.operation = "protobuf_golden"
+when.int_input = -77
+when.text_arg = "hi"
+then.ok = true
+then.error_code = ""
+then.int_output = -77
+then.text_output = "08990112026869|hi"
+
+[cases.cbor-rfc8949-canonical-golden-with-binary16-float]
+at = ["unit"]
+writes = ["out"]
+when.operation = "cbor_golden"
+when.int_input = -77
+when.text_arg = "hi"
+when.float_input = 1.5
+then.ok = true
+then.error_code = ""
+then.int_output = -77
+then.text_output = "a301384c0262686903f93e00|hi"
+
+[cases.canonical-encoding-order-independent]
+at = ["unit"]
+writes = ["out"]
+when.operation = "canonical_determinism"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = true
+
+[cases.unknown-field-reject-policy]
+at = ["unit"]
+writes = []
+when.operation = "unknown_field_policy"
+when.text_arg = "reject"
+then.ok = false
+then.error_code = "30307"
+then.category = "invalid_input"
+
+[cases.unknown-field-ignore-and-preserve-reencode]
+at = ["unit"]
+writes = ["out"]
+when.operation = "unknown_field_policy"
+when.text_arg = "ignore_and_preserve"
+then.ok = true
+then.error_code = ""
+then.int_output = 0
+then.int_secondary = 1
+then.bool_output = true
+
+[cases.missing-required-field-rejected]
+at = ["unit"]
+writes = []
+when.operation = "missing_required"
+then.ok = false
+then.error_code = "30305"
+then.category = "invalid_input"
+
+[cases.cbor-indefinite-length-rejected-in-canonical]
+at = ["unit"]
+writes = []
+when.operation = "cbor_non_canonical_indef"
+when.samples = [191, 255]
+then.ok = false
+then.error_code = "30312"
+then.category = "corrupt"
+
+[cases.protobuf-group-wire-type-rejected]
+at = ["unit"]
+writes = []
+when.operation = "protobuf_group_wire"
+when.samples = [11, 12]
+then.ok = false
+then.error_code = "30308"
+then.category = "corrupt"
+
+[cases.migration-forbid-lossy-rejected]
+at = ["unit"]
+writes = []
+when.operation = "migration_forbid_lossy"
+then.ok = false
+then.error_code = "30313"
+then.category = "conflict"
+
+[cases.migration-allow-lossy-materializes-default-and-struct-roundtrip]
+at = ["unit"]
+writes = ["out"]
+when.operation = "migration_default_and_struct"
+then.ok = true
+then.error_code = ""
+then.int_output = 99
+then.bool_output = true
+
+[approval]
+behavior_ref = "dr2b:f1cf3df7f0f4"
+assurance_ref = "dr2a:2350ff17f7e0"
+by = "Lukasz Radkiewicz"
+at = 2026-12-10T23:41:04Z

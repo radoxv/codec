@@ -1,0 +1,767 @@
+module interop
+
+import base.errors
+import codec.schema
+import os
+
+struct FreeRecord {
+mut:
+	calls    int
+	last_ptr voidptr
+	last_len u64
+	last_ctx voidptr
+}
+
+type LayoutOracleFn = fn (&u64)
+
+fn mock_free_callback(ptr voidptr, len u64, ctx voidptr) {
+	if ctx == unsafe { nil } {
+		return
+	}
+	mut rec := unsafe { &FreeRecord(ctx) }
+	rec.calls++
+	rec.last_ptr = ptr
+	rec.last_len = len
+	rec.last_ctx = ctx
+}
+
+fn foreign_add_i32(args &AbiArg, argc i32, out &AbiArg, ctx voidptr) i32 {
+	_ = ctx
+	if argc != 2 || args == unsafe { nil } || out == unsafe { nil } {
+		return i32(AbiStatus.invalid_input)
+	}
+	a0 := unsafe { args[0] }
+	a1 := unsafe { args[1] }
+	v0 := a0.as_i32() or {
+		errors.destroy_error(err)
+		return i32(AbiStatus.invalid_input)
+	}
+	v1 := a1.as_i32() or {
+		errors.destroy_error(err)
+		return i32(AbiStatus.invalid_input)
+	}
+	unsafe {
+		*out = arg_i32(v0 + v1)
+	}
+	return 0
+}
+
+fn foreign_return_status(args &AbiArg, argc i32, out &AbiArg, ctx voidptr) i32 {
+	_ = args
+	_ = argc
+	_ = out
+	if ctx == unsafe { nil } {
+		return i32(AbiStatus.internal)
+	}
+	return unsafe { *(&i32(ctx)) }
+}
+
+fn test_c_abi_struct_sizes() {
+	assert sizeof(C.CodecAbiDescriptor) == 16
+	assert sizeof(C.CodecAbiArg) == 24
+	assert sizeof(C.CodecCBytesView) == 16
+	assert sizeof(AbiArg) == 24
+	assert sizeof(CBytesView) == 16
+}
+
+fn test_abi_version_negotiation() {
+	new_abi_version(0, 1, 0, 123) or {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+		return
+	}
+	assert false
+}
+
+fn test_abi_version_directional_and_high_bit_hash() {
+	h := u64(0x8000000012345678)
+	h_diff_high := u64(0x0000000012345678)
+	p := new_abi_version(1, 2, 3, h) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	c_ok := new_abi_version(1, 1, 0, h) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	c_too_new := new_abi_version(1, 3, 0, h) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	c_high_mismatch := new_abi_version(1, 1, 0, h_diff_high) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert p.compatible(c_ok)
+	assert !p.compatible(c_too_new)
+	p.check_compatible(c_ok) or {
+		errors.destroy_error(err)
+		assert false
+	}
+	p.check_compatible(c_high_mismatch) or {
+		assert errors.code_of(err) == err_abi_incompatible
+		assert errors.category_of(err) == .conflict
+		errors.destroy_error(err)
+		return
+	}
+	assert false
+}
+
+fn test_c_abi_layout_golden_and_unsupported() {
+	lim := schema.SchemaLimits{
+		max_fields:     16
+		max_name_bytes: 64
+	}
+	ver := schema.SchemaVersion{
+		major: 1
+	}
+	fields1 := [
+		schema.FieldSpec{
+			id:          3
+			name:        'c'
+			kind:        .i32_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          1
+			name:        'a'
+			kind:        .u8_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          2
+			name:        'b'
+			kind:        .u64_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe {
+			fields1.free()
+		}
+	}
+	mut s := schema.new_schema('Golden', ver, fields1, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		s.destroy()
+	}
+
+	mut lay := c_abi_layout(&s) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		lay.destroy()
+	}
+
+	assert lay.size_bytes() == 24
+	assert lay.alignment() == 8
+	assert lay.stride_bytes() == 24
+	assert lay.padding_bytes() == 11
+	assert lay.field_count() == 3
+	o0 := lay.field_offset(0) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	o1 := lay.field_offset(1) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	o2 := lay.field_offset(2) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert o0 == 0
+	assert o1 == 8
+	assert o2 == 16
+	assert lay.layout_hash() == u64(0x5aff2e12674f079a)
+
+	// Reject .string_t and .bytes_t
+	fields2 := [
+		schema.FieldSpec{
+			id:          1
+			name:        's'
+			kind:        .string_t
+			requirement: .required
+		},
+	]
+	defer {
+		unsafe {
+			fields2.free()
+		}
+	}
+	mut s_str := schema.new_schema('WithStr', ver, fields2, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		s_str.destroy()
+	}
+	mut bad_lay := c_abi_layout(&s_str) or {
+		assert errors.code_of(err) == err_layout_unsupported
+		assert errors.category_of(err) == .unsupported
+		errors.destroy_error(err)
+		return
+	}
+	bad_lay.destroy()
+	assert false
+}
+
+fn test_foreign_buffer_once_only_and_validation() {
+	mut rec := FreeRecord{}
+	mut raw := [u8(`h`), `i`, `!`]
+	defer {
+		unsafe {
+			raw.free()
+		}
+	}
+
+	// Nil free_fn rejected
+	mut nil_free_err := false
+	adopt_foreign_buffer(raw.data, 3, unsafe { ForeignFreeFn(nil) }, &rec, 64) or {
+		assert errors.code_of(err) == err_missing_free_fn
+		assert errors.category_of(err) == .invalid_input
+		errors.destroy_error(err)
+		nil_free_err = true
+		ForeignBuffer{}
+	}
+	assert nil_free_err
+	assert rec.calls == 0
+
+	// Nil ptr with len > 0 rejected, free_fn NOT called
+	mut nil_ptr_err := false
+	adopt_foreign_buffer(unsafe { nil }, 3, mock_free_callback, &rec, 64) or {
+		assert errors.code_of(err) == err_invalid_buffer
+		errors.destroy_error(err)
+		nil_ptr_err = true
+		ForeignBuffer{}
+	}
+	assert nil_ptr_err
+	assert rec.calls == 0
+
+	// Limit exceeded rejected, free_fn NOT called
+	mut lim_err := false
+	adopt_foreign_buffer(raw.data, 10, mock_free_callback, &rec, 4) or {
+		assert errors.code_of(err) == err_limit_exceeded
+		errors.destroy_error(err)
+		lim_err = true
+		ForeignBuffer{}
+	}
+	assert lim_err
+	assert rec.calls == 0
+
+	// Valid adoption
+	mut fb := adopt_foreign_buffer(raw.data, 3, mock_free_callback, &rec, 64) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert fb.len() == 3
+	assert !fb.is_closed()
+	sl := fb.as_slice() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert sl.len == 3 && sl[0] == `h` && sl[2] == `!`
+
+	mut dst := []u8{len: 4}
+	defer {
+		unsafe {
+			dst.free()
+		}
+	}
+	copied := fb.copy_into(mut dst) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert copied == 3 && dst[0] == `h` && dst[1] == `i` && dst[2] == `!`
+
+	fb.close()
+	fb.close()
+	fb.destroy()
+	assert fb.is_closed()
+	assert fb.len() == 0
+	assert rec.calls == 1
+	assert rec.last_ptr == raw.data
+	assert rec.last_len == 3
+
+	// Post-close rejected
+	mut post_close_err := false
+	fb.as_slice() or {
+		assert errors.code_of(err) == err_closed
+		errors.destroy_error(err)
+		post_close_err = true
+		[]u8{}
+	}
+	assert post_close_err
+
+	// Zero-length buffer still invokes free_fn once on close()
+	mut rec0 := FreeRecord{}
+	mut fb0 := adopt_foreign_buffer(unsafe { nil }, 0, mock_free_callback, &rec0, 64) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	fb0.close()
+	fb0.close()
+	assert rec0.calls == 1
+	assert rec0.last_len == 0
+}
+
+fn test_native_loader_fail_closed_boundaries() {
+	// Missing acknowledgement
+	mut no_ack_err := false
+	load_native_trusted('/nonexistent.so', TrustBoundaryOptions{
+		acknowledge_untrusted_code_not_isolated: false
+	}) or {
+		assert errors.code_of(err) == err_trust_not_acked
+		errors.destroy_error(err)
+		no_ack_err = true
+		ForeignHandle{}
+	}
+	assert no_ack_err
+
+	// Missing library
+	load_native_trusted('/definitely_missing_codec_interop_test_lib_12345.so', TrustBoundaryOptions{
+		acknowledge_untrusted_code_not_isolated: true
+	}) or {
+		assert errors.code_of(err) == err_load_failed
+		assert errors.category_of(err) == .unavailable
+		errors.destroy_error(err)
+		return
+	}
+	assert false
+}
+
+fn test_marshal_c_bytes_and_nul_terminated() {
+	mut dst := [u8(`A`), `A`, `A`, `A`]
+	defer {
+		unsafe {
+			dst.free()
+		}
+	}
+	src_nul := [u8(`x`), 0, `y`]
+	defer {
+		unsafe {
+			src_nul.free()
+		}
+	}
+	mut nul_err := false
+	to_c_nul_terminated_into(src_nul, mut dst) or {
+		assert errors.code_of(err) == err_interior_nul
+		errors.destroy_error(err)
+		nul_err = true
+		0
+	}
+	assert nul_err
+	assert dst[0] == `A` && dst[1] == `A` && dst[2] == `A` && dst[3] == `A`
+
+	src_big := [u8(`a`), `b`, `c`, `d`]
+	defer {
+		unsafe {
+			src_big.free()
+		}
+	}
+	mut small_err := false
+	to_c_nul_terminated_into(src_big, mut dst) or {
+		assert errors.code_of(err) == err_buffer_too_small
+		errors.destroy_error(err)
+		small_err = true
+		0
+	}
+	assert small_err
+	src_ok := [u8(`o`), `k`]
+	defer {
+		unsafe {
+			src_ok.free()
+		}
+	}
+	n := to_c_nul_terminated_into(src_ok, mut dst) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert n == 3 && dst[0] == `o` && dst[1] == `k` && dst[2] == 0
+
+	copied := from_c_bytes(dst.data, 2, 16) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		unsafe {
+			copied.free()
+		}
+	}
+	assert copied.len == 2 && copied[0] == `o` && copied[1] == `k`
+}
+
+fn call_add_and_check(cf &CallFrame, func ForeignCallFn, expected i32) {
+	res := cf.call(func, unsafe { nil }) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	val := res.as_i32() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert val == expected
+}
+
+fn test_call_frame_and_abi_status() {
+	assert status_from_i32(0) == .ok
+	assert status_from_i32(-1) == .invalid_input
+	assert status_from_i32(-6) == .limit_exceeded
+	assert status_from_i32(-10) == .canceled
+	assert status_from_i32(-11) == .timeout
+	assert status_from_i32(7) == .internal
+	assert status_from_i32(-99) == .unknown
+
+	mut cf := new_call_frame(2) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		cf.destroy()
+	}
+
+	cf.push(arg_i32(17)) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	cf.push(arg_i32(25)) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	// Overflow rejected atomically
+	mut ovf_err := false
+	cf.push(arg_i32(99)) or {
+		assert errors.code_of(err) == err_limit_exceeded
+		errors.destroy_error(err)
+		ovf_err = true
+	}
+	assert ovf_err
+	assert cf.len() == 2
+
+	call_add_and_check(&cf, foreign_add_i32, 42)
+
+	mut st_code := i32(-6)
+	cf.call(foreign_return_status, &st_code) or {
+		assert errors.code_of(err) == err_limit_exceeded
+		errors.destroy_error(err)
+		return
+	}
+	assert false
+}
+
+fn test_real_c_shared_library_oracle_and_abi_probe() {
+	$if linux {
+		tmp_dir := '/tmp/codec_interop_test_${os.getpid()}'
+		defer {
+			unsafe {
+				tmp_dir.free()
+			}
+		}
+		if unsafe { C.mkdir(&char(tmp_dir.str), 0o700) } != 0 {
+			assert false
+			return
+		}
+		c_path := '${tmp_dir}/plugin.c'
+		so_path := '${tmp_dir}/libplugin.so'
+		defer {
+			unsafe {
+				C.remove(&char(so_path.str))
+				C.remove(&char(c_path.str))
+				C.rmdir(&char(tmp_dir.str))
+				c_path.free()
+				so_path.free()
+			}
+		}
+		c_src := '#include <stdint.h>
+#include <stddef.h>
+#include "codec_abi.h"
+
+typedef struct GoldenStruct {
+	uint8_t a;
+	uint64_t b;
+	int32_t c;
+} GoldenStruct;
+
+int32_t test_abi_probe(CodecAbiDescriptor* out) {
+	if (!out) return -1;
+	out->major = 1;
+	out->minor = 2;
+	out->patch = 3;
+	out->reserved = 0;
+	out->layout_hash = 0x80000000cafe1234ULL;
+	return 0;
+}
+
+int32_t test_abi_probe_bad_reserved(CodecAbiDescriptor* out) {
+	if (!out) return -1;
+	out->major = 1;
+	out->minor = 2;
+	out->patch = 3;
+	out->reserved = 1;
+	out->layout_hash = 0x80000000cafe1234ULL;
+	return 0;
+}
+
+void test_layout_oracle(uint64_t* out_vals) {
+	out_vals[0] = (uint64_t)sizeof(GoldenStruct);
+	out_vals[1] = (uint64_t)_Alignof(GoldenStruct);
+	out_vals[2] = (uint64_t)offsetof(GoldenStruct, a);
+	out_vals[3] = (uint64_t)offsetof(GoldenStruct, b);
+	out_vals[4] = (uint64_t)offsetof(GoldenStruct, c);
+}
+
+int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, void* ctx) {
+	(void)ctx;
+	if (argc != 2 || !args || !out) return -1;
+	if (args[0].tag != CODEC_ABI_TAG_I32 || args[1].tag != CODEC_ABI_TAG_I32 || args[0].reserved != 0 || args[1].reserved != 0) return -1;
+	int32_t a = (int32_t)(uint32_t)args[0].bits;
+	int32_t b = (int32_t)(uint32_t)args[1].bits;
+	out->tag = CODEC_ABI_TAG_I32;
+	out->reserved = 0;
+	out->bits = (uint64_t)(uint32_t)(a + b);
+	out->ptr = NULL;
+	return 0;
+}
+'
+		fp := C.fopen(&char(c_path.str), c'wb')
+		if fp == unsafe { nil } {
+			assert false
+			return
+		}
+		written := C.fwrite(c_src.str, u64(1), u64(c_src.len), fp)
+		C.fclose(fp)
+		if int(written) != c_src.len {
+			assert false
+			return
+		}
+		interop_dir := os.dir(@FILE)
+		defer {
+			unsafe {
+				interop_dir.free()
+			}
+		}
+		cmd := 'gcc -shared -fPIC -O2 -Wall -Wextra -I"${interop_dir}" "${c_path}" -o "${so_path}"'
+		defer {
+			unsafe {
+				cmd.free()
+			}
+		}
+		if unsafe { C.system(&char(cmd.str)) } != 0 {
+			assert false
+			return
+		}
+
+		expected_ok := new_abi_version(1, 1, 0, u64(0x80000000cafe1234)) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		mut h := load_native_trusted(so_path, TrustBoundaryOptions{
+			acknowledge_untrusted_code_not_isolated: true
+			expected_abi:                            expected_ok
+			require_abi_symbol:                      'test_abi_probe'
+		}) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		assert h.is_open()
+
+		// C layout oracle check
+		oracle_sym := h.resolve_symbol('test_layout_oracle') or {
+			errors.destroy_error(err)
+			h.destroy()
+			assert false
+			return
+		}
+		oracle_fn := LayoutOracleFn(oracle_sym)
+		mut vals := []u64{len: 5}
+		defer {
+			unsafe {
+				vals.free()
+			}
+		}
+		oracle_fn(&u64(vals.data))
+		assert vals[0] == 24
+		assert vals[1] == 8
+		assert vals[2] == 0
+		assert vals[3] == 8
+		assert vals[4] == 16
+
+		// Real C ForeignCallFn via CallFrame
+		add_sym := h.resolve_symbol('test_c_add_i32') or {
+			errors.destroy_error(err)
+			h.destroy()
+			assert false
+			return
+		}
+		c_add := ForeignCallFn(add_sym)
+		mut cf := new_call_frame(2) or {
+			errors.destroy_error(err)
+			h.destroy()
+			assert false
+			return
+		}
+		defer {
+			cf.destroy()
+		}
+		cf.push(arg_i32(100)) or {
+			errors.destroy_error(err)
+			h.destroy()
+			assert false
+			return
+		}
+		cf.push(arg_i32(-58)) or {
+			errors.destroy_error(err)
+			h.destroy()
+			assert false
+			return
+		}
+		call_add_and_check(&cf, c_add, 42)
+
+		h.close() or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		assert !h.is_open()
+
+		// High-bit hash mismatch must fail closed and close handle cleanly
+		expected_bad_hash := new_abi_version(1, 1, 0, u64(0x00000000cafe1234)) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		mut bad_hash_err := false
+		load_native_trusted(so_path, TrustBoundaryOptions{
+			acknowledge_untrusted_code_not_isolated: true
+			expected_abi:                            expected_bad_hash
+			require_abi_symbol:                      'test_abi_probe'
+		}) or {
+			assert errors.code_of(err) == err_abi_incompatible
+			errors.destroy_error(err)
+			bad_hash_err = true
+			ForeignHandle{}
+		}
+		assert bad_hash_err
+
+		// Non-zero reserved field in probe must fail closed
+		load_native_trusted(so_path, TrustBoundaryOptions{
+			acknowledge_untrusted_code_not_isolated: true
+			expected_abi:                            expected_ok
+			require_abi_symbol:                      'test_abi_probe_bad_reserved'
+		}) or {
+			assert errors.code_of(err) == err_abi_incompatible
+			errors.destroy_error(err)
+			return
+		}
+		assert false
+	}
+}
+
+fn test_abi_arg_checked_extractor_rejections() {
+	// Wrong tag: as_i32 on arg_u64
+	u64_arg := arg_u64(42)
+	if _ := u64_arg.as_i32() {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+
+	// reserved != 0 on scalar and bytes
+	bad_res := AbiArg{
+		tag:      u32(AbiTag.i32_t)
+		reserved: 1
+		bits:     7
+	}
+	if _ := bad_res.as_i32() {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	bad_res_bytes := AbiArg{
+		tag:      u32(AbiTag.bytes_t)
+		reserved: 1
+		bits:     0
+	}
+	if _ := bad_res_bytes.as_bytes(64) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+
+	// Non-null ptr on a scalar AbiArg
+	dummy := u8(1)
+	bad_ptr := AbiArg{
+		tag:  u32(AbiTag.i64_t)
+		bits: 99
+		ptr:  &dummy
+	}
+	if _ := bad_ptr.as_i64() {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+
+	// Non-zero upper 32 bits in bits on i32, u32, and f32
+	hi_i32 := AbiArg{
+		tag:  u32(AbiTag.i32_t)
+		bits: u64(0x1_0000_0001)
+	}
+	if _ := hi_i32.as_i32() {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+
+	hi_u32 := AbiArg{
+		tag:  u32(AbiTag.u32_t)
+		bits: u64(0x1_0000_0002)
+	}
+	if _ := hi_u32.as_u32() {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+
+	hi_f32 := AbiArg{
+		tag:  u32(AbiTag.f32_t)
+		bits: u64(0x1_3f80_0000)
+	}
+	if _ := hi_f32.as_f32() {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+}
