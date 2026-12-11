@@ -961,6 +961,7 @@ fn test_scripted_stream_reader_transport_errors() {
 
 fn check_lp_view_ok(ok_buf []u8, lim Limits) ! {
 	mut r_ok := unsafe { &Reader(vcalloc(int(sizeof(Reader)))) }
+	assert r_ok != unsafe { nil }
 	defer {
 		unsafe { free(r_ok) }
 	}
@@ -981,6 +982,7 @@ fn check_lp_view_ok(ok_buf []u8, lim Limits) ! {
 
 fn check_lp_view_trunc(trunc_buf []u8, lim Limits) ! {
 	mut r_trunc := unsafe { &Reader(vcalloc(int(sizeof(Reader)))) }
+	assert r_trunc != unsafe { nil }
 	defer {
 		unsafe { free(r_trunc) }
 	}
@@ -1004,6 +1006,7 @@ fn check_lp_view_trunc(trunc_buf []u8, lim Limits) ! {
 
 fn check_lp_view_limit(lim_buf []u8, lim Limits) ! {
 	mut r_lim := unsafe { &Reader(vcalloc(int(sizeof(Reader)))) }
+	assert r_lim != unsafe { nil }
 	defer {
 		unsafe { free(r_lim) }
 	}

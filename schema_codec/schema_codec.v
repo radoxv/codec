@@ -952,6 +952,9 @@ pub fn encode_struct[T](c &CompiledCodec, val T) ![]u8 {
 		}
 	}
 	mut rec := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	if rec == unsafe { nil } {
+		return errors.new_literal(err_limit_exceeded, .limit_exceeded, 'unable to allocate record')
+	}
 	unsafe {
 		*rec = new_record_from_compiled(c, 0)
 	}
@@ -1050,6 +1053,9 @@ pub fn decode_struct[T](c &CompiledCodec, src []u8) !T {
 		}
 	}
 	mut rec := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	if rec == unsafe { nil } {
+		return errors.new_literal(err_limit_exceeded, .limit_exceeded, 'unable to allocate record')
+	}
 	unsafe {
 		*rec = decode_record(c, src) or {
 			free(rec)

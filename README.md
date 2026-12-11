@@ -191,7 +191,8 @@ framing alongside six symmetric submodules covering the 7 V6 `codec` surfaces:
 ## Verification & Development
 
 Verified baseline: **V 0.5.3** ([`.v-version`](.v-version),
-[`tools/v-commit`](tools/v-commit)), **`vlint` 0.2.1** (`vlint.toml`), and
+[`tools/v-commit`](tools/v-commit)), **`vlint` 0.3.0 or newer** (semantic policy in
+[`vlint.toml`](vlint.toml)), and
 **DRIFT 0.14.1** ([`tools/drift/revision`](tools/drift/revision),
 7 contracts / 70 cases). Install `radoxv/base` (`v0.2.0`), `radoxv/memory`
 (`v0.1.0`), and `radoxv/kernels` (`v0.1.0`) in `~/.vmodules` or check them out
@@ -226,7 +227,8 @@ make bridge-provenance # verify SHA-256 digests of vendored tools/drift/bridges/
 GitHub Actions CI uses the organization-wide reusable workflow in
 [`radoxv/.github`](https://github.com/radoxv/.github) (`v-library-ci.yml`):
 docs-only PRs run fast documentation/changelog validation, while code PRs run
-Linux and Windows native tests, `ext-probe`, `lsan`, `tsan`, pinned `vlint`,
+Linux and Windows native tests, `ext-probe`, `lsan`, `tsan`, `vlint` (using the
+shared workflow's `latest` default),
 and `bridge-provenance` under a single `ci-gate`. The local DRIFT gate is
 separate from ordinary CI.
 

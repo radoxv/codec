@@ -194,7 +194,7 @@ pub fn read_next_frame(mut r Reader, checksum ChecksumPolicy) !(FrameView, bool)
 fn write_all_stream[W](mut w W, data []u8) ! {
 	mut written := 0
 	for written < data.len {
-		n := w.write(data[written..]) or { // vlint:allow(VL006): io.Eof freed via free_empty_ierror before smartcast
+		n := w.write(data[written..]) or {
 			is_eof := err is io.Eof
 			if is_eof {
 				free_empty_ierror(err)
@@ -271,7 +271,7 @@ pub fn read_frame_from[R](mut r R, checksum ChecksumPolicy, limits Limits) !(Own
 	}
 	mut hdr_read := 0
 	for hdr_read < frame_header_bytes {
-		n := r.read(mut hdr[hdr_read..]) or { // vlint:allow(VL006): io.Eof freed via free_empty_ierror before smartcast
+		n := r.read(mut hdr[hdr_read..]) or { // vlint:allow(mem-or-err-leak): io.Eof freed via free_empty_ierror
 			is_eof := err is io.Eof
 			if !is_eof {
 				return err
@@ -295,7 +295,7 @@ pub fn read_frame_from[R](mut r R, checksum ChecksumPolicy, limits Limits) !(Own
 	mut payload := if payload_len > 0 { []u8{len: payload_len} } else { []u8{} }
 	mut pay_read := 0
 	for pay_read < payload_len {
-		n := r.read(mut payload[pay_read..]) or { // vlint:allow(VL006): io.Eof freed via free_empty_ierror before smartcast
+		n := r.read(mut payload[pay_read..]) or { // vlint:allow(mem-or-err-leak): io.Eof freed via free_empty_ierror
 			is_eof := err is io.Eof
 			memory.zeroize_bytes(mut payload)
 			unsafe { payload.free() }
@@ -319,7 +319,7 @@ pub fn read_frame_from[R](mut r R, checksum ChecksumPolicy, limits Limits) !(Own
 		}
 		mut tr_read := 0
 		for tr_read < frame_checksum_bytes {
-			n := r.read(mut tr[tr_read..]) or { // vlint:allow(VL006): io.Eof freed via free_empty_ierror before smartcast
+			n := r.read(mut tr[tr_read..]) or { // vlint:allow(mem-or-err-leak): io.Eof freed via free_empty_ierror
 				is_eof := err is io.Eof
 				memory.zeroize_bytes(mut payload)
 				unsafe { payload.free() }

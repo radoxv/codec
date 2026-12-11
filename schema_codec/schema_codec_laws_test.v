@@ -35,6 +35,7 @@ fn law_schema_limits() schema.SchemaLimits {
 fn law_schema_ptr(name string, ver schema.SchemaVersion, specs []schema.FieldSpec) !&schema.Schema {
 	s := schema.new_schema(name, ver, specs, law_schema_limits())!
 	mut p := unsafe { &schema.Schema(vcalloc(int(sizeof(schema.Schema)))) }
+	assert p != unsafe { nil }
 	unsafe {
 		*p = s
 	}
@@ -49,6 +50,7 @@ fn free_law_schema_ptr(mut p &schema.Schema) {
 fn law_compile_ptr(s &schema.Schema, format WireFormat) !&CompiledCodec {
 	cc := compile(s, format, .canonical, .reject, law_codec_limits())!
 	mut p := unsafe { &CompiledCodec(vcalloc(int(sizeof(CompiledCodec)))) }
+	assert p != unsafe { nil }
 	unsafe {
 		*p = cc
 	}
@@ -63,6 +65,7 @@ fn free_law_compiled_ptr(mut p &CompiledCodec) {
 fn law_record_ptr(s &schema.Schema) !&Record {
 	rec := new_record(s)!
 	mut p := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	assert p != unsafe { nil }
 	unsafe {
 		*p = rec
 	}
@@ -72,6 +75,7 @@ fn law_record_ptr(s &schema.Schema) !&Record {
 fn law_decode_ptr(c &CompiledCodec, src []u8) !&Record {
 	rec := decode_record(c, src)!
 	mut p := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	assert p != unsafe { nil }
 	unsafe {
 		*p = rec
 	}
@@ -492,6 +496,7 @@ fn test_law_canonical_idempotence_and_unknown_preservation_cbor() {
 		free_law_compiled_ptr(mut enc2)
 	}
 	mut dec1_pres := unsafe { &CompiledCodec(vcalloc(int(sizeof(CompiledCodec)))) }
+	assert dec1_pres != unsafe { nil }
 	unsafe {
 		*dec1_pres = compile(s1, .cbor_rfc8949, .canonical, .preserve, law_codec_limits()) or {
 			errors.destroy_error_payload(err)
@@ -646,6 +651,7 @@ fn test_law_migration_conservation_and_lossy_honesty() {
 		free_law_schema_ptr(mut sb)
 	}
 	mut m := unsafe { &Migration(vcalloc(int(sizeof(Migration)))) }
+	assert m != unsafe { nil }
 	unsafe {
 		*m = plan_migration(sa, sb, .forbid_lossy, .allow_widening) or {
 			errors.destroy_error_payload(err)
@@ -692,6 +698,7 @@ fn test_law_migration_conservation_and_lossy_honesty() {
 		return
 	}
 	mut rb := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	assert rb != unsafe { nil }
 	unsafe {
 		*rb = m.apply(ra) or {
 			errors.destroy_error_payload(err)

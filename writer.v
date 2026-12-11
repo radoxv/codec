@@ -225,7 +225,8 @@ pub fn (mut w Writer) write_length_prefixed(src []u8) ! {
 		return errors.new_literal(err_limit_exceeded, .limit_exceeded, 'length-prefixed payload exceeds max_frame_bytes')
 	}
 	prefix_len := uvarint_len(u64(src.len))
-	if u64(prefix_len) + u64(src.len) > u64(w.dst.len - w.pos) {
+	remaining := w.dst.len - w.pos
+	if prefix_len > remaining || src.len > remaining - prefix_len {
 		return errors.new_literal(err_buffer_too_small, .limit_exceeded, 'destination buffer too small for length-prefixed bytes')
 	}
 	if src.len > 0 && ranges_overlap_bytes(src, w.dst[w.pos..w.pos + prefix_len + src.len]) {
@@ -289,7 +290,11 @@ pub fn new_writer(capacity int, endian Endianness, limits Limits) !OwnedWriter {
 		return errors.new_literal(err_limit_exceeded, .limit_exceeded, 'writer capacity exceeds max_frame_bytes')
 	}
 	mut buf := []u8{len: capacity}
-	w := new_writer_into(mut buf, endian, limits)!
+	w := Writer{
+		endian: endian
+		limits: limits
+		dst:    buf
+	}
 	return OwnedWriter{
 		buf:    buf
 		writer: w

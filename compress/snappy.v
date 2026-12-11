@@ -60,7 +60,7 @@ fn snappy_decode_block_into(block []u8, base_consumed u64, limits Limits, mut ou
 			mut lit_len := int(tag >> 2) + 1
 			if lit_len > 60 {
 				nbytes := lit_len - 60
-				if pos + nbytes > block.len {
+				if nbytes > block.len - pos {
 					return errors.new_literal(err_corrupt_stream, .corrupt, 'truncated snappy literal length')
 				}
 				mut l := u32(0)
@@ -73,7 +73,7 @@ fn snappy_decode_block_into(block []u8, base_consumed u64, limits Limits, mut ou
 				}
 				lit_len = int(l) + 1
 			}
-			if pos + lit_len > block.len {
+			if lit_len > block.len - pos {
 				return errors.new_literal(err_corrupt_stream, .corrupt, 'snappy literal exceeds block')
 			}
 			limits.check(base_consumed + u64(pos + lit_len), u64(out.len) + u64(lit_len))!
@@ -94,14 +94,14 @@ fn snappy_decode_block_into(block []u8, base_consumed u64, limits Limits, mut ou
 				pos++
 			} else if kind == 2 {
 				copy_len = int(tag >> 2) + 1
-				if pos + 2 > block.len {
+				if block.len - pos < 2 {
 					return errors.new_literal(err_corrupt_stream, .corrupt, 'truncated snappy copy2 offset')
 				}
 				offset = u64(read_u16_le(block, pos))
 				pos += 2
 			} else {
 				copy_len = int(tag >> 2) + 1
-				if pos + 4 > block.len {
+				if block.len - pos < 4 {
 					return errors.new_literal(err_corrupt_stream, .corrupt, 'truncated snappy copy4 offset')
 				}
 				offset = u64(read_u32_le(block, pos))
@@ -186,13 +186,13 @@ fn snappy_decode_frame(input []u8, limits Limits, mut bt BudgetTracker) ![]u8 {
 		}
 	}
 	for pos < input.len {
-		if pos + 4 > input.len {
+		if input.len - pos < 4 {
 			return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated snappy chunk header')
 		}
 		ctype := input[pos]
 		clen := int(u32(input[pos + 1]) | (u32(input[pos + 2]) << 8) | (u32(input[pos + 3]) << 16))
 		pos += 4
-		if pos + clen > input.len {
+		if clen > input.len - pos {
 			return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated snappy chunk payload')
 		}
 		snappy_decode_chunk(ctype, input[pos..pos + clen], u64(pos), limits, mut out, mut

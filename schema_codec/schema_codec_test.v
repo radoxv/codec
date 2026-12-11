@@ -48,6 +48,7 @@ fn to_hex(data []u8) string {
 
 fn must_schema_ptr(name string, fields []schema.FieldSpec) &schema.Schema {
 	mut p := unsafe { &schema.Schema(vcalloc(int(sizeof(schema.Schema)))) }
+	assert p != unsafe { nil }
 	unsafe {
 		*p = schema.new_schema(name, schema.SchemaVersion{ major: 1 }, fields, default_schema_limits()) or {
 			errors.destroy_error_payload(err)
@@ -66,6 +67,7 @@ fn free_schema_ptr(mut p &schema.Schema) {
 fn compile_ptr(s &schema.Schema, format WireFormat, determinism DeterminismPolicy, unknown UnknownFieldPolicy, limits codec.Limits) !&CompiledCodec {
 	cc := compile(s, format, determinism, unknown, limits)!
 	mut p := unsafe { &CompiledCodec(vcalloc(int(sizeof(CompiledCodec)))) }
+	assert p != unsafe { nil }
 	unsafe {
 		*p = cc
 	}
@@ -80,6 +82,7 @@ fn free_compiled_ptr(mut p &CompiledCodec) {
 fn new_record_ptr(s &schema.Schema) !&Record {
 	rec := new_record(s)!
 	mut p := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	assert p != unsafe { nil }
 	unsafe {
 		*p = rec
 	}
@@ -89,6 +92,7 @@ fn new_record_ptr(s &schema.Schema) !&Record {
 fn decode_record_ptr(c &CompiledCodec, src []u8) !&Record {
 	rec := decode_record(c, src)!
 	mut p := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	assert p != unsafe { nil }
 	unsafe {
 		*p = rec
 	}
@@ -1000,6 +1004,7 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 	}
 
 	mut mig := unsafe { &Migration(vcalloc(int(sizeof(Migration)))) }
+	assert mig != unsafe { nil }
 	unsafe {
 		*mig = plan_migration(src_s, dst_s, .allow_lossy, .allow_widening) or {
 			errors.destroy_error_payload(err)
@@ -1064,6 +1069,7 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 	}
 
 	mut new_rec := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	assert new_rec != unsafe { nil }
 	unsafe {
 		*new_rec = mig.apply(old_rec) or {
 			errors.destroy_error_payload(err)
@@ -1085,6 +1091,7 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 
 	// Struct round-trip + partial decode failure leak test
 	mut st_s := unsafe { &schema.Schema(vcalloc(int(sizeof(schema.Schema)))) }
+	assert st_s != unsafe { nil }
 	unsafe {
 		*st_s = schema.of[TestUserStruct]('TestUserStruct', schema.SchemaVersion{ major: 1 },
 			.explicit_attr_only, default_schema_limits()) or {
@@ -1720,6 +1727,7 @@ fn test_migration_mismatch_and_forbid_lossy_unknowns() {
 	}
 
 	mut mig := unsafe { &Migration(vcalloc(int(sizeof(Migration)))) }
+	assert mig != unsafe { nil }
 	unsafe {
 		*mig = plan_migration(s1, s2, .forbid_lossy, .exact_only) or {
 			errors.destroy_error_payload(err)
