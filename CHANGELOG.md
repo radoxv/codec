@@ -4,6 +4,9 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+- Align CI and documentation dependency pin to `radoxv/base@v0.2.2`.
+- Enable the 5 new `vlint` `0.3.1` rules in `vlint.toml` (`66/66` active, 0 disabled).
+
 ## 0.1.0 — 2026-12-11
 
 Initial open-source release under the MIT License.

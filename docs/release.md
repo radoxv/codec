@@ -1,6 +1,6 @@
 # Release checklist
 
-1. Verify the pinned V version (`.v-version`, `tools/v-commit`), `radoxv/base` (`v0.2.0`), `radoxv/memory` (`v0.1.0`), and `radoxv/kernels` (`v0.1.0`) tags in `.github/workflows/ci.yml` (`v_deps`), and DRIFT revision (`tools/drift/revision`). Run `make check` and confirm native CI passes on both Linux and Windows.
+1. Verify the pinned V version (`.v-version`, `tools/v-commit`), `radoxv/base` (`v0.2.2`), `radoxv/memory` (`v0.1.0`), and `radoxv/kernels` (`v0.1.0`) tags in `.github/workflows/ci.yml` (`v_deps`), and DRIFT revision (`tools/drift/revision`). Run `make check` and confirm native CI passes on both Linux and Windows.
 2. Verify all 7 DRIFT contracts (70 cases) in `.drift/contracts/codec-*.toml` and `.drift/config.toml` are owner-approved, current, and green (`make drift-check`, `make drift-gate`), and vendored bridge digests pass (`make bridge-provenance`).
 3. Verify API compatibility, `v.mod` / `codec.version` parity, the semantic `vlint` policy (0 errors/warnings), 0-leak `make lsan`, 0-race `make tsan`, and `CHANGELOG.md`. Confirm honest scope boundaries: `codec.interop.load_native_trusted` is not a sandbox, and `codec.text` does not claim full CLDR/ICU collation.
 4. Run `tools/harden-github-repo.sh --repo radoxv/codec --ci-check "ci / ci-gate" --topics "vlang,library,gc-none,codec,schema,json,compression" --discussions` (after dry-run review), then run `make package` and verify both inner and outer `SHA256SUMS` manifests from `.build/dist` before creating the annotated tag `v0.1.0` and publishing the GitHub Release.

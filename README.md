@@ -18,7 +18,7 @@ interop for **V**.
   GCC ASan/LSan/UBSan (`make lsan`) and **0 data races** under ThreadSanitizer
   (`make tsan`).
 - **Acyclic Phase-03 DAG** — depends exclusively on
-  [`radoxv/base`](https://github.com/radoxv/base) (`v0.2.0`),
+  [`radoxv/base`](https://github.com/radoxv/base) (`v0.2.2`),
   [`radoxv/memory`](https://github.com/radoxv/memory) (`v0.1.0`), and
   [`radoxv/kernels`](https://github.com/radoxv/kernels) (`v0.1.0`), enforced by
   `python3 tools/check_imports.py`.
@@ -194,7 +194,7 @@ Verified baseline: **V 0.5.3** ([`.v-version`](.v-version),
 [`tools/v-commit`](tools/v-commit)), **`vlint` 0.3.0 or newer** (semantic policy in
 [`vlint.toml`](vlint.toml)), and
 **DRIFT 0.14.1** ([`tools/drift/revision`](tools/drift/revision),
-7 contracts / 70 cases). Install `radoxv/base` (`v0.2.0`), `radoxv/memory`
+7 contracts / 70 cases). Install `radoxv/base` (`v0.2.2`), `radoxv/memory`
 (`v0.1.0`), and `radoxv/kernels` (`v0.1.0`) in `~/.vmodules` or check them out
 as siblings named `base`, `memory`, and `kernels`.
 
