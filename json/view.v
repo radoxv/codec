@@ -528,7 +528,8 @@ pub fn (v JsonView) len() int {
 	return 0
 }
 
-// get looks up an object member by decoded UTF-8 key in O(1) per sibling.
+// get looks up an object member by decoded UTF-8 key in O(members) time,
+// skipping each nested sibling subtree in O(1) via the structural tape.
 pub fn (v JsonView) get(key string) ?JsonView {
 	if !v.is_valid() {
 		return none

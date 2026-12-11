@@ -321,3 +321,175 @@ fn test_law_dictionary_id_isolation() {
 		}
 	}
 }
+
+fn run_snappy_schedule_oneshot(enc_bytes []u8, lim Limits) (int, []u8) {
+	mut ob := decode(enc_bytes, .snappy_frame, lim) or {
+		code := err.code()
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		return code, []u8{}
+	}
+	out := ob.bytes().clone()
+	ob.destroy()
+	return 0, out
+}
+
+fn run_snappy_schedule_streaming(enc_bytes []u8, lim Limits, drain_each_chunk bool) (int, []u8) {
+	mut dec := new_decoder(.snappy_frame, lim) or {
+		code := err.code()
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		return code, []u8{}
+	}
+	defer {
+		dec.destroy()
+	}
+	mut out := []u8{cap: 64}
+	mut scratch := []u8{len: 4096}
+	defer {
+		unsafe { scratch.free() }
+	}
+	mut pos := 10
+	dec.feed(enc_bytes[0..10]) or {
+		code := err.code()
+		unsafe { out.free() }
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		return code, []u8{}
+	}
+	for pos < enc_bytes.len {
+		clen := int(u32(enc_bytes[pos + 1]) | (u32(enc_bytes[pos + 2]) << 8) | (u32(enc_bytes[pos + 3]) << 16))
+		end := pos + 4 + clen
+		dec.feed(enc_bytes[pos..end]) or {
+			code := err.code()
+			unsafe { out.free() }
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
+			return code, []u8{}
+		}
+		if drain_each_chunk {
+			for {
+				n := dec.read(mut scratch) or {
+					code := err.code()
+					unsafe { out.free() }
+					errors.destroy_error_payload(err)
+					unsafe {
+						err.free()
+					}
+					return code, []u8{}
+				}
+				if n == 0 {
+					break
+				}
+				append_slice(mut out, scratch[0..n]) or {
+					unsafe { out.free() }
+					return -1, []u8{}
+				}
+			}
+		}
+		pos = end
+	}
+	dec.finish() or {
+		code := err.code()
+		unsafe { out.free() }
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		return code, []u8{}
+	}
+	for {
+		n := dec.read(mut scratch) or {
+			code := err.code()
+			unsafe { out.free() }
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
+			return code, []u8{}
+		}
+		if n == 0 {
+			break
+		}
+		append_slice(mut out, scratch[0..n]) or {
+			unsafe { out.free() }
+			return -1, []u8{}
+		}
+	}
+	return 0, out
+}
+
+fn test_law_snappy_limit_drain_schedule_equivalence() {
+	gen_lim := laws_limits()
+	mut payload := []u8{len: 131072, init: u8(`Z`)}
+	defer {
+		unsafe { payload.free() }
+	}
+	mut enc := encode(payload, .snappy_frame, .fast, gen_lim) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	defer {
+		enc.destroy()
+	}
+	enc_bytes := enc.bytes()
+
+	cases := [
+		Limits{
+			max_input_bytes:       1024 * 1024
+			max_output_bytes:      100000
+			max_expansion_ratio:   10000
+			min_ratio_check_bytes: 64
+			max_memory_bytes:      100000
+			max_dictionary_bytes:  4096
+		},
+		Limits{
+			max_input_bytes:       1024 * 1024
+			max_output_bytes:      200000
+			max_expansion_ratio:   4
+			min_ratio_check_bytes: 70000
+			max_memory_bytes:      200000
+			max_dictionary_bytes:  4096
+		},
+		Limits{
+			max_input_bytes:       1024 * 1024
+			max_output_bytes:      131072
+			max_expansion_ratio:   5000
+			min_ratio_check_bytes: 64
+			max_memory_bytes:      131072
+			max_dictionary_bytes:  4096
+		},
+	]
+	defer {
+		unsafe { cases.free() }
+	}
+	for lim in cases {
+		c1, o1 := run_snappy_schedule_oneshot(enc_bytes, lim)
+		c2, o2 := run_snappy_schedule_streaming(enc_bytes, lim, true)
+		c3, o3 := run_snappy_schedule_streaming(enc_bytes, lim, false)
+		assert c1 == c2
+		assert c1 == c3
+		if c1 == 0 {
+			assert bytes.equal_bytes(o1, payload)
+			assert bytes.equal_bytes(o2, payload)
+			assert bytes.equal_bytes(o3, payload)
+		}
+		unsafe {
+			o1.free()
+			o2.free()
+			o3.free()
+		}
+	}
+}

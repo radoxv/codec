@@ -59,7 +59,7 @@ pub const err_buffer_too_small = 30215    // .limit_exceeded
 - `(d &JsonDocument) root() !JsonView`, `token_count() int`
 - `JsonView` (0 heap, borrowed from both `&JsonDocument` and the original `input []u8`; `input` must remain alive and immutable while `doc` or any `JsonView` is used, including across concurrent read-only threads; `is_valid()` checks initialization only and is NOT a stale-pointer detector):
   - `kind() ValueKind`, `is_valid() bool`, `len() int`
-  - `get(key string) ?JsonView` (for objects; under `.last_wins` returns the final matching member), `at(index int) ?JsonView` (for arrays)
+  - `get(key string) ?JsonView` (for objects; runs in `O(members)` time, skipping each nested sibling subtree in `O(1)` via the structural tape; under `.last_wins` returns the final matching member), `at(index int) ?JsonView` (for arrays)
   - **Numeric Conversion Separation:** Lexical JSON parsing accepts any RFC 8259 number grammar (including `0`, `-0`, and huge exponents like `1e309`). Conversion methods enforce exact target semantics:
     - `as_i64() !i64` / `as_u64() !u64` parse exact integer syntax directly without routing through `f64` (rejecting fractions, exponents, negative inputs on `as_u64`, and integer overflow; `9223372036854775808` fails `as_i64` and succeeds `as_u64`).
     - `as_f64() !f64` rejects overflow to `±Inf` (e.g., `1e309`) with `err_non_finite_float` (`30214`).

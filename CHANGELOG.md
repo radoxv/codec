@@ -4,8 +4,14 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
-- Align CI and documentation dependency pin to `radoxv/base@v0.2.2`.
-- Enable the 5 new `vlint` `0.3.1` rules in `vlint.toml` (`66/66` active, 0 disabled).
+## 0.1.1 — 2026-12-11
+
+- **`codec.compress`:** fix cumulative lifetime output and consumed-input accounting in streaming Snappy `Decoder` (`feed_snappy`/`snappy_decode_chunk`) so `max_output_bytes` and `max_expansion_ratio` are invariant to caller `read()` drain schedule.
+- **`codec.interop`:** extend real compiled C shared-library oracle against `interop/codec_abi.h` to Windows (`windows-latest` CI) with non-ASCII UTF-8 path loading (`LoadLibraryW`/`MultiByteToWideChar`), `GetProcAddress`, `FreeLibrary`, and C `sizeof`/`_Alignof`/`offsetof` verification.
+- **`codec.text`:** verify `codec.text.normalize` against the complete official Unicode 16.0.0 `NormalizationTest.txt` (`19,965` lines + `1,094,979` unlisted codepoints = `4,779,216` assertions, `0` failures) and add curated UCD 16.0.0 regression vectors to `text/text_test.v`.
+- **`codec`:** add frozen `radoxv/storage` `v0.1.0` binary compatibility regression test (page header, journal records, clean EOF, torn tail, corrupt interior record).
+- **Tooling & dependencies:** align CI and docs to `radoxv/base@v0.2.2`, `radoxv/kernels@v0.2.0`, and `vlint` `0.3.1` semantic policy v2 (`66/66` rules active); simplify consumed-error cleanup to `errors.destroy_error(err)`.
+- **Docs:** clarify `JsonView.get` complexity (`O(members)` with `O(1)` subtree skipping per sibling).
 
 ## 0.1.0 — 2026-12-11
 

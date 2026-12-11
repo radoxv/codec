@@ -1,7 +1,7 @@
 Module {
 	name: 'codec'
 	description: 'Explicit-policy V schema, bounded binary framing, strict JSON, Protobuf/CBOR schema codecs, pinned Unicode text, bounded streaming compression, and C ABI interop'
-	version: '0.1.0'
+	version: '0.1.1'
 	license: 'MIT'
 	author: 'Lukasz Radkiewicz'
 	repo_url: 'https://github.com/radoxv/codec'

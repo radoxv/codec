@@ -20,7 +20,7 @@ interop for **V**.
 - **Acyclic Phase-03 DAG** — depends exclusively on
   [`radoxv/base`](https://github.com/radoxv/base) (`v0.2.2`),
   [`radoxv/memory`](https://github.com/radoxv/memory) (`v0.1.0`), and
-  [`radoxv/kernels`](https://github.com/radoxv/kernels) (`v0.1.0`), enforced by
+  [`radoxv/kernels`](https://github.com/radoxv/kernels) (`v0.2.0`), enforced by
   `python3 tools/check_imports.py`.
 
 ## Installation
@@ -195,7 +195,7 @@ Verified baseline: **V 0.5.3** ([`.v-version`](.v-version),
 [`vlint.toml`](vlint.toml)), and
 **DRIFT 0.14.1** ([`tools/drift/revision`](tools/drift/revision),
 7 contracts / 70 cases). Install `radoxv/base` (`v0.2.2`), `radoxv/memory`
-(`v0.1.0`), and `radoxv/kernels` (`v0.1.0`) in `~/.vmodules` or check them out
+(`v0.1.0`), and `radoxv/kernels` (`v0.2.0`) in `~/.vmodules` or check them out
 as siblings named `base`, `memory`, and `kernels`.
 
 ```sh
