@@ -4,6 +4,8 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+- Enable `vlint` 0.3.2 rules (`ffi-win-proto-conflict`, `mem-vlib-log-leak`) in `vlint.toml`.
+
 ## 0.1.1 — 2026-12-11
 
 - **`codec.compress`:** fix cumulative lifetime output and consumed-input accounting in streaming Snappy `Decoder` (`feed_snappy`/`snappy_decode_chunk`) so `max_output_bytes` and `max_expansion_ratio` are invariant to caller `read()` drain schedule.
