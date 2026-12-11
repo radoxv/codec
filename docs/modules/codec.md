@@ -12,7 +12,7 @@ cursors, canonical LEB128/ZigZag varints, and CRC32C-verified binary framing.
 ## Constants & Error Codes
 
 ```v
-pub const version = '0.1.0'
+pub const version = '0.1.1'
 pub const frame_magic = [u8(`C`), `D`, `C`, `F`]!
 pub const frame_header_bytes = 12
 pub const frame_checksum_bytes = 4

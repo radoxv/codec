@@ -1038,7 +1038,8 @@ fn read_storage_jrnl_record(mut r Reader) !StorageJrnlRecord {
 	}
 }
 
-fn check_storage_stpg_compat(golden_stpg []u8, stpg_payload []u8, mut stpg_buf []u8, lim Limits) ! {
+fn check_storage_stpg_compat(golden_stpg_prefix []u8, stpg_payload []u8, mut stpg_buf []u8, lim Limits) ! {
+	assert stpg_buf.len == 512
 	mut pw := unsafe { &Writer(vcalloc(int(sizeof(Writer)))) }
 	assert pw != unsafe { nil }
 	defer {
@@ -1054,20 +1055,23 @@ fn check_storage_stpg_compat(golden_stpg []u8, stpg_payload []u8, mut stpg_buf [
 	pw.write_u16_le(u16(1))!
 	pw.write_u8(u8(2))!
 	pw.write_u8(u8(1))!
-	pw.write_u64_le(u64(0x0102030405060708))!
+	pw.write_u64_le(u64(1))!
 	pw.write_u64_le(u64(42))!
 	pw.write_u32_le(u32(4))!
 	pw.write_u32_le(u32(0))!
 	pw.write_bytes(stpg_payload)!
 	mut st := bits.crc32c_init()
 	st = bits.crc32c_update(st, unsafe { stpg_buf[0..28] })
-	st = bits.crc32c_update(st, unsafe { stpg_buf[32..36] })
+	st = bits.crc32c_update(st, unsafe { stpg_buf[32..512] })
 	stpg_crc := bits.crc32c_finalize(st)
 	stpg_buf[28] = u8(stpg_crc & u32(0xff))
 	stpg_buf[29] = u8((stpg_crc >> 8) & u32(0xff))
 	stpg_buf[30] = u8((stpg_crc >> 16) & u32(0xff))
 	stpg_buf[31] = u8((stpg_crc >> 24) & u32(0xff))
-	assert stpg_buf == golden_stpg
+	assert unsafe { stpg_buf[..36] } == golden_stpg_prefix
+	for i in 36 .. 512 {
+		assert stpg_buf[i] == 0
+	}
 
 	mut pr := unsafe { &Reader(vcalloc(int(sizeof(Reader)))) }
 	assert pr != unsafe { nil }
@@ -1075,7 +1079,7 @@ fn check_storage_stpg_compat(golden_stpg []u8, stpg_payload []u8, mut stpg_buf [
 		unsafe { free(pr) }
 	}
 	unsafe {
-		*pr = new_reader(golden_stpg, .little, lim)!
+		*pr = new_reader(stpg_buf, .little, lim)!
 	}
 	pm0 := pr.read_u8()!
 	pm1 := pr.read_u8()!
@@ -1091,82 +1095,130 @@ fn check_storage_stpg_compat(golden_stpg []u8, stpg_payload []u8, mut stpg_buf [
 	ppay := pr.read_bytes_view(int(pplen))!
 	assert pm0 == `S` && pm1 == `T` && pm2 == `P` && pm3 == `G`
 	assert pver == u16(1) && pkind == u8(2) && pflags == u8(1)
-	assert pid == u64(0x0102030405060708) && plsn == u64(42)
-	assert pplen == u32(4) && pcrc == stpg_crc && ppay == stpg_payload
-	assert pr.is_eof()
+	assert pid == u64(1) && plsn == u64(42)
+	assert pplen == u32(4) && pcrc == u32(0xc2b7f00e) && ppay == stpg_payload
+
+	// Flipping a trailing padding byte must invalidate the full 512B page CRC
+	stpg_buf[500] ^= u8(0x01)
+	mut st_bad := bits.crc32c_init()
+	st_bad = bits.crc32c_update(st_bad, unsafe { stpg_buf[0..28] })
+	st_bad = bits.crc32c_update(st_bad, unsafe { stpg_buf[32..512] })
+	assert bits.crc32c_finalize(st_bad) != pcrc
+	stpg_buf[500] ^= u8(0x01)
 }
 
 fn check_storage_jrnl_compat(golden_jrnl []u8, p1 []u8, p2 []u8, p3 []u8, mut jrnl_buf []u8, mut corrupt []u8, mut corrupt_hdr []u8, lim Limits) ! {
-	n1 := encode_storage_jrnl_record_into(mut jrnl_buf, 1, 1, 1, 0, p1, lim)!
+	// 40-byte JRHD file header (version=1, flags=1 crc32c, jid=1, next_seq=4, snap_seq=0, snap_len=0)
+	mut hw := new_writer_into(mut jrnl_buf, .little, lim)!
+	hw.write_u8(`J`)!
+	hw.write_u8(`R`)!
+	hw.write_u8(`H`)!
+	hw.write_u8(`D`)!
+	hw.write_u16_le(u16(1))!
+	hw.write_u8(u8(1))!
+	hw.write_u8(u8(0))!
+	hw.write_u64_le(u64(1))!
+	hw.write_u64_le(u64(4))!
+	hw.write_u64_le(u64(0))!
+	hw.write_u32_le(u32(0))!
+	hw.write_u32_le(u32(0))!
+	jrhd_crc := bits.crc32c(unsafe { jrnl_buf[0..36] })
+	jrnl_buf[36] = u8(jrhd_crc & u32(0xff))
+	jrnl_buf[37] = u8((jrhd_crc >> 8) & u32(0xff))
+	jrnl_buf[38] = u8((jrhd_crc >> 16) & u32(0xff))
+	jrnl_buf[39] = u8((jrhd_crc >> 24) & u32(0xff))
+
+	mut jrnl_tail0 := unsafe { jrnl_buf[40..] }
+	n1 := encode_storage_jrnl_record_into(mut jrnl_tail0, 1, 1, 1, 0, p1, lim)!
 	assert n1 == 40
-	mut jrnl_tail1 := unsafe { jrnl_buf[40..] }
-	n2 := encode_storage_jrnl_record_into(mut jrnl_tail1, 1, 1, 2, 0, p2, lim)!
+	mut jrnl_tail1 := unsafe { jrnl_buf[80..] }
+	n2 := encode_storage_jrnl_record_into(mut jrnl_tail1, 1, 1, 2, 40, p2, lim)!
 	assert n2 == 39
-	mut jrnl_tail2 := unsafe { jrnl_buf[79..] }
-	n3 := encode_storage_jrnl_record_into(mut jrnl_tail2, 2, 1, 3, 40, p3, lim)!
+	mut jrnl_tail2 := unsafe { jrnl_buf[119..] }
+	n3 := encode_storage_jrnl_record_into(mut jrnl_tail2, 1, 1, 3, 80, p3, lim)!
 	assert n3 == 41
 	assert jrnl_buf == golden_jrnl
 
-	// Clean read up to r.is_eof() == true
+	// Clean read of JRHD + 3 event records up to r.is_eof() == true
 	mut jr := new_reader(golden_jrnl, .little, lim)!
+	jm0 := jr.read_u8()!
+	jm1 := jr.read_u8()!
+	jm2 := jr.read_u8()!
+	jm3 := jr.read_u8()!
+	jver := jr.read_u16_le()!
+	jflags := jr.read_u8()!
+	jres := jr.read_u8()!
+	jid := jr.read_u64_le()!
+	jnseq := jr.read_u64_le()!
+	jsseq := jr.read_u64_le()!
+	jslen := jr.read_u32_le()!
+	jhcrc := jr.read_u32_le()!
+	assert jm0 == `J` && jm1 == `R` && jm2 == `H` && jm3 == `D`
+	assert jver == u16(1) && jflags == u8(1) && jres == u8(0)
+	assert jid == u64(1) && jnseq == u64(4) && jsseq == u64(0) && jslen == u32(0)
+	assert jhcrc == jrhd_crc && jr.position() == 40
+
 	rec1 := read_storage_jrnl_record(mut jr)!
 	assert rec1.kind == 1 && rec1.flags == 1 && rec1.seq == 1 && rec1.prev_offset == 0
 		&& rec1.payload == p1
 	rec2 := read_storage_jrnl_record(mut jr)!
-	assert rec2.kind == 1 && rec2.flags == 1 && rec2.seq == 2 && rec2.prev_offset == 0
+	assert rec2.kind == 1 && rec2.flags == 1 && rec2.seq == 2 && rec2.prev_offset == 40
 		&& rec2.payload == p2
 	rec3 := read_storage_jrnl_record(mut jr)!
-	assert rec3.kind == 2 && rec3.flags == 1 && rec3.seq == 3 && rec3.prev_offset == 40
+	assert rec3.kind == 1 && rec3.flags == 1 && rec3.seq == 3 && rec3.prev_offset == 80
 		&& rec3.payload == p3
 	assert jr.is_eof()
 
-	// 3. Torn final record (truncated mid-record) -> err_unexpected_eof (30004), position unchanged
-	torn := unsafe { golden_jrnl[..114] }
+	// 3. Torn final record (truncated mid-record at 154B) -> err_unexpected_eof (30004), position unchanged
+	torn := unsafe { golden_jrnl[..154] }
 	mut tr := new_reader(torn, .little, lim)!
+	tr.skip(40)!
 	_ = read_storage_jrnl_record(mut tr)!
 	_ = read_storage_jrnl_record(mut tr)!
-	assert tr.position() == 79
+	assert tr.position() == 119
 	if _ := read_storage_jrnl_record(mut tr) {
 		assert false
 	} else {
 		assert err.code() == err_unexpected_eof
 		errors.destroy_error(err)
 	}
-	assert tr.position() == 79
+	assert tr.position() == 119
 
-	// 4. Corrupt interior record (tampered payload) -> err_corrupt_checksum (30010), prior record intact
-	corrupt[40 + 32] ^= u8(0x01)
+	// 4. Corrupt interior record (tampered payload in record 2 @ offset 80) -> err_corrupt_checksum (30010)
+	corrupt[80 + 32] ^= u8(0x01)
 	mut cr := new_reader(corrupt, .little, lim)!
+	cr.skip(40)!
 	crec1 := read_storage_jrnl_record(mut cr)!
 	assert crec1.seq == 1 && crec1.payload == p1
-	assert cr.position() == 40
+	assert cr.position() == 80
 	if _ := read_storage_jrnl_record(mut cr) {
 		assert false
 	} else {
 		assert err.code() == err_corrupt_checksum
 		errors.destroy_error(err)
 	}
-	assert cr.position() == 40
+	assert cr.position() == 80
 
-	// Corrupt interior record header -> err_corrupt_checksum (30010), position unchanged
-	corrupt_hdr[40 + 8] ^= u8(0x01)
+	// Corrupt interior record header (record 2 @ offset 80) -> err_corrupt_checksum (30010), position unchanged
+	corrupt_hdr[80 + 8] ^= u8(0x01)
 	mut chr := new_reader(corrupt_hdr, .little, lim)!
+	chr.skip(40)!
 	_ = read_storage_jrnl_record(mut chr)!
-	assert chr.position() == 40
+	assert chr.position() == 80
 	if _ := read_storage_jrnl_record(mut chr) {
 		assert false
 	} else {
 		assert err.code() == err_corrupt_checksum
 		errors.destroy_error(err)
 	}
-	assert chr.position() == 40
+	assert chr.position() == 80
 }
 
 fn test_storage_v010_binary_compat() {
 	lim := default_limits()
 
-	// 1. Frozen radoxv/storage v0.1.0 STPG page header (32B) + 4B payload ("data") = 36B
-	golden_stpg := [
+	// 1. Frozen radoxv/storage v0.1.0 512B STPG page (32B header + 4B "data" + 476B zero padding; CRC over [0..28]+[32..512])
+	golden_stpg_prefix := [
 		u8(0x53),
 		0x54,
 		0x50,
@@ -1175,14 +1227,14 @@ fn test_storage_v010_binary_compat() {
 		0x00,
 		0x02,
 		0x01,
-		0x08,
-		0x07,
-		0x06,
-		0x05,
-		0x04,
-		0x03,
-		0x02,
 		0x01,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
 		0x2a,
 		0x00,
 		0x00,
@@ -1195,36 +1247,77 @@ fn test_storage_v010_binary_compat() {
 		0x00,
 		0x00,
 		0x00,
-		0x86,
-		0xdd,
-		0x31,
-		0xcf,
+		0x0e,
+		0xf0,
+		0xb7,
+		0xc2,
 		0x64,
 		0x61,
 		0x74,
 		0x61,
 	]
 	defer {
-		unsafe { golden_stpg.free() }
+		unsafe { golden_stpg_prefix.free() }
 	}
 	stpg_payload := [u8(`d`), `a`, `t`, `a`]
 	defer {
 		unsafe { stpg_payload.free() }
 	}
-	mut stpg_buf := []u8{len: 36}
+	mut stpg_buf := []u8{len: 512}
 	defer {
 		unsafe { stpg_buf.free() }
 	}
-	check_storage_stpg_compat(golden_stpg, stpg_payload, mut stpg_buf, lim) or {
+	check_storage_stpg_compat(golden_stpg_prefix, stpg_payload, mut stpg_buf, lim) or {
 		errors.destroy_error(err)
 		assert false
 		return
 	}
 
-	// 2. Frozen radoxv/storage v0.1.0 JRNL 3-record sequence (40 + 39 + 41 = 120B)
+	// 2. Frozen radoxv/storage v0.1.0 journal file: 40B JRHD + 3 event JRNL records (prev_offset 0, 40, 80; total 160B)
 	golden_jrnl := [
-		// Record 1 (40B): kind=1, flags=1, seq=1, prev_offset=0, payload="ev01"
+		// 40B JRHD header
 		u8(0x4a),
+		0x52,
+		0x48,
+		0x44,
+		0x01,
+		0x00,
+		0x01,
+		0x00,
+		0x01,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x04,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x06,
+		0xc0,
+		0x48,
+		0x1d,
+		// Record 1 (40B @ 40): kind=1 (event), flags=1, seq=1, prev_offset=0, payload="ev01"
+		0x4a,
 		0x52,
 		0x4e,
 		0x4c,
@@ -1264,7 +1357,7 @@ fn test_storage_v010_binary_compat() {
 		0x4a,
 		0x38,
 		0x53,
-		// Record 2 (39B): kind=1, flags=1, seq=2, prev_offset=0, payload="ev2"
+		// Record 2 (39B @ 80): kind=1 (event), flags=1, seq=2, prev_offset=40, payload="ev2"
 		0x4a,
 		0x52,
 		0x4e,
@@ -1274,46 +1367,6 @@ fn test_storage_v010_binary_compat() {
 		0x01,
 		0x01,
 		0x02,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-		0x03,
-		0x00,
-		0x00,
-		0x00,
-		0xad,
-		0x4b,
-		0xdf,
-		0x6e,
-		0x65,
-		0x76,
-		0x32,
-		0x37,
-		0x9b,
-		0xce,
-		0xa1,
-		// Record 3 (41B): kind=2, flags=1, seq=3, prev_offset=40, payload="ev003"
-		0x4a,
-		0x52,
-		0x4e,
-		0x4c,
-		0x01,
-		0x00,
-		0x02,
-		0x01,
-		0x03,
 		0x00,
 		0x00,
 		0x00,
@@ -1329,14 +1382,54 @@ fn test_storage_v010_binary_compat() {
 		0x00,
 		0x00,
 		0x00,
+		0x03,
+		0x00,
+		0x00,
+		0x00,
+		0xfa,
+		0x2c,
+		0xee,
+		0xd2,
+		0x65,
+		0x76,
+		0x32,
+		0x37,
+		0x9b,
+		0xce,
+		0xa1,
+		// Record 3 (41B @ 119): kind=1 (event), flags=1, seq=3, prev_offset=80, payload="ev003"
+		0x4a,
+		0x52,
+		0x4e,
+		0x4c,
+		0x01,
+		0x00,
+		0x01,
+		0x01,
+		0x03,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x50,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
 		0x05,
 		0x00,
 		0x00,
 		0x00,
-		0xe9,
-		0xfa,
-		0xd6,
-		0xc5,
+		0x3d,
+		0x16,
+		0x57,
+		0xe0,
 		0x65,
 		0x76,
 		0x30,
@@ -1362,7 +1455,7 @@ fn test_storage_v010_binary_compat() {
 	defer {
 		unsafe { p3.free() }
 	}
-	mut jrnl_buf := []u8{len: 120}
+	mut jrnl_buf := []u8{len: 160}
 	defer {
 		unsafe { jrnl_buf.free() }
 	}

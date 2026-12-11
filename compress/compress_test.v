@@ -1328,4 +1328,108 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		return
 	}
 	assert bytes.equal_bytes(ok_out2, payload)
+
+	// 4. Partial-drain schedule (0 < out_pos < out_buf.len before chunk 2):
+	// must reject max_output_bytes (30505), max_expansion_ratio (30506), and match valid output!
+	mut p_out := new_decoder(.snappy_frame, out_lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		p_out.destroy()
+	}
+	p_out.feed(enc_bytes[0..chunk1_end]) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	mut part_buf := []u8{len: 1000}
+	defer {
+		unsafe { part_buf.free() }
+	}
+	pn1 := p_out.read(mut part_buf) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert pn1 == 1000
+	if _ := p_out.feed(enc_bytes[chunk1_end..]) {
+		assert false
+	} else {
+		assert err.code() == err_output_too_large
+		errors.destroy_error(err)
+	}
+	assert p_out.state() == .failed
+
+	mut p_ratio := new_decoder(.snappy_frame, ratio_lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		p_ratio.destroy()
+	}
+	p_ratio.feed(enc_bytes[0..chunk1_end]) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	pn2 := p_ratio.read(mut part_buf) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert pn2 == 1000
+	if _ := p_ratio.feed(enc_bytes[chunk1_end..]) {
+		assert false
+	} else {
+		assert err.code() == err_ratio_exceeded
+		errors.destroy_error(err)
+	}
+	assert p_ratio.state() == .failed
+
+	// Valid partial-drain stream produces exact full payload
+	mut p_ok := new_decoder(.snappy_frame, ok_lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		p_ok.destroy()
+	}
+	p_ok.feed(enc_bytes[0..chunk1_end]) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	mut ok_out3 := []u8{cap: 131072}
+	defer {
+		unsafe { ok_out3.free() }
+	}
+	pn3 := p_ok.read(mut part_buf) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert pn3 == 1000
+	for i in 0 .. pn3 {
+		ok_out3 << part_buf[i]
+	}
+	p_ok.feed(enc_bytes[chunk1_end..]) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	p_ok.finish() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	drain_decoder_all(mut p_ok, mut ok_out3) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert bytes.equal_bytes(ok_out3, payload)
 }
