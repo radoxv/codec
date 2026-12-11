@@ -33,17 +33,11 @@ fn foreign_add_i32(args &AbiArg, argc i32, out &AbiArg, ctx voidptr) i32 {
 	a0 := unsafe { args[0] }
 	a1 := unsafe { args[1] }
 	v0 := a0.as_i32() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return i32(AbiStatus.invalid_input)
 	}
 	v1 := a1.as_i32() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return i32(AbiStatus.invalid_input)
 	}
 	unsafe {
@@ -73,10 +67,7 @@ fn test_c_abi_struct_sizes() {
 fn test_abi_version_negotiation() {
 	new_abi_version(0, 1, 0, 123) or {
 		assert errors.code_of(err) == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return
 	}
 	assert false
@@ -86,53 +77,35 @@ fn test_abi_version_directional_and_high_bit_hash() {
 	h := u64(0x8000000012345678)
 	h_diff_high := u64(0x0000000012345678)
 	p := new_abi_version(1, 2, 3, h) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	c_ok := new_abi_version(1, 1, 0, h) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	c_too_new := new_abi_version(1, 3, 0, h) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	c_high_mismatch := new_abi_version(1, 1, 0, h_diff_high) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	assert p.compatible(c_ok)
 	assert !p.compatible(c_too_new)
 	p.check_compatible(c_ok) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 	}
 	p.check_compatible(c_high_mismatch) or {
 		assert errors.code_of(err) == err_abi_incompatible
 		assert errors.category_of(err) == .conflict
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return
 	}
 	assert false
@@ -172,10 +145,7 @@ fn test_c_abi_layout_golden_and_unsupported() {
 		}
 	}
 	mut s := schema.new_schema('Golden', ver, fields1, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -184,10 +154,7 @@ fn test_c_abi_layout_golden_and_unsupported() {
 	}
 
 	mut lay := c_abi_layout(&s) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -201,26 +168,17 @@ fn test_c_abi_layout_golden_and_unsupported() {
 	assert lay.padding_bytes() == 11
 	assert lay.field_count() == 3
 	o0 := lay.field_offset(0) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	o1 := lay.field_offset(1) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	o2 := lay.field_offset(2) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -244,10 +202,7 @@ fn test_c_abi_layout_golden_and_unsupported() {
 		}
 	}
 	mut s_str := schema.new_schema('WithStr', ver, fields2, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -257,10 +212,7 @@ fn test_c_abi_layout_golden_and_unsupported() {
 	mut bad_lay := c_abi_layout(&s_str) or {
 		assert errors.code_of(err) == err_layout_unsupported
 		assert errors.category_of(err) == .unsupported
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return
 	}
 	bad_lay.destroy()
@@ -281,10 +233,7 @@ fn test_foreign_buffer_once_only_and_validation() {
 	adopt_foreign_buffer(raw.data, 3, unsafe { ForeignFreeFn(nil) }, &rec, 64) or {
 		assert errors.code_of(err) == err_missing_free_fn
 		assert errors.category_of(err) == .invalid_input
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		nil_free_err = true
 		ForeignBuffer{}
 	}
@@ -295,10 +244,7 @@ fn test_foreign_buffer_once_only_and_validation() {
 	mut nil_ptr_err := false
 	adopt_foreign_buffer(unsafe { nil }, 3, mock_free_callback, &rec, 64) or {
 		assert errors.code_of(err) == err_invalid_buffer
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		nil_ptr_err = true
 		ForeignBuffer{}
 	}
@@ -309,10 +255,7 @@ fn test_foreign_buffer_once_only_and_validation() {
 	mut lim_err := false
 	adopt_foreign_buffer(raw.data, 10, mock_free_callback, &rec, 4) or {
 		assert errors.code_of(err) == err_limit_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		lim_err = true
 		ForeignBuffer{}
 	}
@@ -321,20 +264,14 @@ fn test_foreign_buffer_once_only_and_validation() {
 
 	// Valid adoption
 	mut fb := adopt_foreign_buffer(raw.data, 3, mock_free_callback, &rec, 64) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	assert fb.len() == 3
 	assert !fb.is_closed()
 	sl := fb.as_slice() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -347,10 +284,7 @@ fn test_foreign_buffer_once_only_and_validation() {
 		}
 	}
 	copied := fb.copy_into(mut dst) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -369,10 +303,7 @@ fn test_foreign_buffer_once_only_and_validation() {
 	mut post_close_err := false
 	fb.as_slice() or {
 		assert errors.code_of(err) == err_closed
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		post_close_err = true
 		[]u8{}
 	}
@@ -381,10 +312,7 @@ fn test_foreign_buffer_once_only_and_validation() {
 	// Zero-length buffer still invokes free_fn once on close()
 	mut rec0 := FreeRecord{}
 	mut fb0 := adopt_foreign_buffer(unsafe { nil }, 0, mock_free_callback, &rec0, 64) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -401,10 +329,7 @@ fn test_native_loader_fail_closed_boundaries() {
 		acknowledge_untrusted_code_not_isolated: false
 	}) or {
 		assert errors.code_of(err) == err_trust_not_acked
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		no_ack_err = true
 		ForeignHandle{}
 	}
@@ -416,10 +341,7 @@ fn test_native_loader_fail_closed_boundaries() {
 	}) or {
 		assert errors.code_of(err) == err_load_failed
 		assert errors.category_of(err) == .unavailable
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return
 	}
 	assert false
@@ -441,10 +363,7 @@ fn test_marshal_c_bytes_and_nul_terminated() {
 	mut nul_err := false
 	to_c_nul_terminated_into(src_nul, mut dst) or {
 		assert errors.code_of(err) == err_interior_nul
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		nul_err = true
 		0
 	}
@@ -460,10 +379,7 @@ fn test_marshal_c_bytes_and_nul_terminated() {
 	mut small_err := false
 	to_c_nul_terminated_into(src_big, mut dst) or {
 		assert errors.code_of(err) == err_buffer_too_small
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		small_err = true
 		0
 	}
@@ -475,20 +391,14 @@ fn test_marshal_c_bytes_and_nul_terminated() {
 		}
 	}
 	n := to_c_nul_terminated_into(src_ok, mut dst) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	assert n == 3 && dst[0] == `o` && dst[1] == `k` && dst[2] == 0
 
 	copied := from_c_bytes(dst.data, 2, 16) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -502,18 +412,12 @@ fn test_marshal_c_bytes_and_nul_terminated() {
 
 fn call_add_and_check(cf &CallFrame, func ForeignCallFn, expected i32) {
 	res := cf.call(func, unsafe { nil }) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	val := res.as_i32() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -530,10 +434,7 @@ fn test_call_frame_and_abi_status() {
 	assert status_from_i32(-99) == .unknown
 
 	mut cf := new_call_frame(2) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -542,18 +443,12 @@ fn test_call_frame_and_abi_status() {
 	}
 
 	cf.push(arg_i32(17)) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	cf.push(arg_i32(25)) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -561,10 +456,7 @@ fn test_call_frame_and_abi_status() {
 	mut ovf_err := false
 	cf.push(arg_i32(99)) or {
 		assert errors.code_of(err) == err_limit_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		ovf_err = true
 	}
 	assert ovf_err
@@ -575,10 +467,7 @@ fn test_call_frame_and_abi_status() {
 	mut st_code := i32(-6)
 	cf.call(foreign_return_status, &st_code) or {
 		assert errors.code_of(err) == err_limit_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return
 	}
 	assert false
@@ -612,10 +501,7 @@ fn exec_cmd_args(a0 string, a1 string, a2 string, a3 string, a4 string, a5 strin
 
 fn try_compile_windows_dll(cc_name string, is_msvc bool, interop_dir string, c_path string, dll_path string, tmp_dir string) bool {
 	cc_path := os.find_abs_path_of_executable(cc_name) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return false
 	}
 	mut inc_arg := ''
@@ -741,28 +627,19 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 			}
 			tmp_dir = os.join_path(tmp_root, 'codec_interop_test_${os.getpid()}')
 			os.mkdir_all(tmp_dir) or {
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
 			utf8_dir = os.join_path(tmp_dir, 'codéc_テスト_abi')
 			os.mkdir_all(utf8_dir) or {
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
 			c_path = os.join_path(tmp_dir, 'plugin.c')
 			os.write_file(c_path, c_src) or {
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
@@ -785,18 +662,12 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 			assert built, 'no C compiler found on Windows to build DLL oracle'
 			lib_path = os.join_path(utf8_dir, 'plugin.dll')
 			os.cp(build_dll_path, lib_path) or {
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
 			os.rm(build_dll_path) or {
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 			}
 		} $else {
 			tmp_dir = '/tmp/codec_interop_test_${os.getpid()}'
@@ -853,10 +724,7 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 		defer {
 			$if windows {
 				os.rmdir_all(tmp_dir) or {
-					errors.destroy_error_payload(err)
-					unsafe {
-						err.free()
-					}
+					errors.destroy_error(err)
 				}
 			} $else {
 				unsafe {
@@ -870,10 +738,7 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 
 		oracle_hash := u64(0x5aff2e12674f079a)
 		expected_ok := new_abi_version(1, 0, 0, oracle_hash) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -882,10 +747,7 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 			expected_abi:                            expected_ok
 			require_abi_symbol:                      'codec_test_probe'
 		}) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -893,10 +755,7 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 
 		// C layout oracle check
 		oracle_sym := h.resolve_symbol('codec_test_layout_oracle') or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			h.destroy()
 			assert false
 			return
@@ -920,20 +779,14 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 
 		// Real C ForeignCallFn via CallFrame
 		add_sym := h.resolve_symbol('codec_test_add') or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			h.destroy()
 			assert false
 			return
 		}
 		c_add := ForeignCallFn(add_sym)
 		mut cf := new_call_frame(2) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			h.destroy()
 			assert false
 			return
@@ -942,19 +795,13 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 			cf.destroy()
 		}
 		cf.push(arg_i32(17)) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			h.destroy()
 			assert false
 			return
 		}
 		cf.push(arg_i32(25)) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			h.destroy()
 			assert false
 			return
@@ -962,10 +809,7 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 		call_add_and_check(&cf, c_add, 42)
 
 		h.close() or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -973,10 +817,7 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 
 		// High-bit hash mismatch must fail closed and close handle cleanly
 		expected_bad_hash := new_abi_version(1, 0, 0, oracle_hash ^ (u64(1) << 63)) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -987,10 +828,7 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 			require_abi_symbol:                      'codec_test_probe'
 		}) or {
 			assert errors.code_of(err) == err_abi_incompatible
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			bad_hash_err = true
 			ForeignHandle{}
 		}
@@ -1003,10 +841,7 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 			require_abi_symbol:                      'codec_test_probe_bad_reserved'
 		}) or {
 			assert errors.code_of(err) == err_abi_incompatible
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			return
 		}
 		assert false
@@ -1020,10 +855,7 @@ fn test_abi_arg_checked_extractor_rejections() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	// reserved != 0 on scalar and bytes
@@ -1036,10 +868,7 @@ fn test_abi_arg_checked_extractor_rejections() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	bad_res_bytes := AbiArg{
 		tag:      u32(AbiTag.bytes_t)
@@ -1050,10 +879,7 @@ fn test_abi_arg_checked_extractor_rejections() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	// Non-null ptr on a scalar AbiArg
@@ -1067,10 +893,7 @@ fn test_abi_arg_checked_extractor_rejections() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	// Non-zero upper 32 bits in bits on i32, u32, and f32
@@ -1082,10 +905,7 @@ fn test_abi_arg_checked_extractor_rejections() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	hi_u32 := AbiArg{
@@ -1096,10 +916,7 @@ fn test_abi_arg_checked_extractor_rejections() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	hi_f32 := AbiArg{
@@ -1110,9 +927,6 @@ fn test_abi_arg_checked_extractor_rejections() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }

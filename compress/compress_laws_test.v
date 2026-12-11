@@ -50,20 +50,14 @@ fn test_law_lossless_roundtrip_seeded_and_multiblock() {
 			for lvl in levels {
 				mut enc := encode(payload, algo, lvl, lim) or {
 					unsafe { payload.free() }
-					errors.destroy_error_payload(err)
-					unsafe {
-						err.free()
-					}
+					errors.destroy_error(err)
 					assert false
 					return
 				}
 				mut dec := decode(enc.bytes(), algo, lim) or {
 					enc.destroy()
 					unsafe { payload.free() }
-					errors.destroy_error_payload(err)
-					unsafe {
-						err.free()
-					}
+					errors.destroy_error(err)
 					assert false
 					return
 				}
@@ -90,19 +84,13 @@ fn test_law_streaming_equivalence_arbitrary_chunks() {
 
 	for algo in algos {
 		mut enc := encode(payload, algo, .balanced, lim) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		mut oneshot := decode(enc.bytes(), algo, lim) or {
 			enc.destroy()
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -111,10 +99,7 @@ fn test_law_streaming_equivalence_arbitrary_chunks() {
 			mut dec := new_decoder(algo, lim) or {
 				oneshot.destroy()
 				enc.destroy()
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
@@ -129,10 +114,7 @@ fn test_law_streaming_equivalence_arbitrary_chunks() {
 					dec.destroy()
 					oneshot.destroy()
 					enc.destroy()
-					errors.destroy_error_payload(err)
-					unsafe {
-						err.free()
-					}
+					errors.destroy_error(err)
 					assert false
 					return
 				}
@@ -157,10 +139,7 @@ fn test_law_streaming_equivalence_arbitrary_chunks() {
 				dec.destroy()
 				oneshot.destroy()
 				enc.destroy()
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
@@ -203,34 +182,22 @@ fn test_law_xxh32_and_limits_incremental() {
 		assert false
 	} else {
 		assert err.code() == err_corrupt_stream
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	if _ := lim.check(4, 32) {
 		assert false
 	} else {
 		assert err.code() == err_ratio_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	if _ := lim.check(100, 257) {
 		assert false
 	} else {
 		assert err.code() == err_output_too_large
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	lim.check(10, 32) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 	}
 }
@@ -254,10 +221,7 @@ fn test_law_dictionary_id_isolation() {
 		}
 	}
 	mut da := train_dictionary(arr_a, 64, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -265,10 +229,7 @@ fn test_law_dictionary_id_isolation() {
 		da.destroy()
 	}
 	mut db := train_dictionary(arr_b, 64, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -278,10 +239,7 @@ fn test_law_dictionary_id_isolation() {
 	assert da.id() != db.id()
 
 	mut enc := encode_with_dictionary(sa, &da, .fast, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -290,10 +248,7 @@ fn test_law_dictionary_id_isolation() {
 	}
 
 	mut ok_dec := decode_with_dictionary(enc.bytes(), &da, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -305,30 +260,21 @@ fn test_law_dictionary_id_isolation() {
 		assert false
 	} else {
 		assert err.code() == err_dictionary_mismatch
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	if mut no_dict := decode(enc.bytes(), .lz4_frame, lim) {
 		no_dict.destroy()
 		assert false
 	} else {
 		assert err.code() == err_dictionary_mismatch
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
 fn run_snappy_schedule_oneshot(enc_bytes []u8, lim Limits) (int, []u8) {
 	mut ob := decode(enc_bytes, .snappy_frame, lim) or {
 		code := err.code()
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return code, []u8{}
 	}
 	out := ob.bytes().clone()
@@ -339,10 +285,7 @@ fn run_snappy_schedule_oneshot(enc_bytes []u8, lim Limits) (int, []u8) {
 fn run_snappy_schedule_streaming(enc_bytes []u8, lim Limits, drain_each_chunk bool) (int, []u8) {
 	mut dec := new_decoder(.snappy_frame, lim) or {
 		code := err.code()
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return code, []u8{}
 	}
 	defer {
@@ -357,10 +300,7 @@ fn run_snappy_schedule_streaming(enc_bytes []u8, lim Limits, drain_each_chunk bo
 	dec.feed(enc_bytes[0..10]) or {
 		code := err.code()
 		unsafe { out.free() }
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return code, []u8{}
 	}
 	for pos < enc_bytes.len {
@@ -369,10 +309,7 @@ fn run_snappy_schedule_streaming(enc_bytes []u8, lim Limits, drain_each_chunk bo
 		dec.feed(enc_bytes[pos..end]) or {
 			code := err.code()
 			unsafe { out.free() }
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			return code, []u8{}
 		}
 		if drain_each_chunk {
@@ -380,10 +317,7 @@ fn run_snappy_schedule_streaming(enc_bytes []u8, lim Limits, drain_each_chunk bo
 				n := dec.read(mut scratch) or {
 					code := err.code()
 					unsafe { out.free() }
-					errors.destroy_error_payload(err)
-					unsafe {
-						err.free()
-					}
+					errors.destroy_error(err)
 					return code, []u8{}
 				}
 				if n == 0 {
@@ -400,20 +334,14 @@ fn run_snappy_schedule_streaming(enc_bytes []u8, lim Limits, drain_each_chunk bo
 	dec.finish() or {
 		code := err.code()
 		unsafe { out.free() }
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return code, []u8{}
 	}
 	for {
 		n := dec.read(mut scratch) or {
 			code := err.code()
 			unsafe { out.free() }
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			return code, []u8{}
 		}
 		if n == 0 {
@@ -434,10 +362,7 @@ fn test_law_snappy_limit_drain_schedule_equivalence() {
 		unsafe { payload.free() }
 	}
 	mut enc := encode(payload, .snappy_frame, .fast, gen_lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}

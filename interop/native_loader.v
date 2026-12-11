@@ -217,9 +217,6 @@ pub fn (mut h ForeignHandle) close() ! {
 // destroy closes the handle idempotently, ignoring teardown errors for defer use.
 pub fn (mut h ForeignHandle) destroy() {
 	h.close() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
