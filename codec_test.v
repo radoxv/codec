@@ -1107,8 +1107,7 @@ fn check_storage_stpg_compat(golden_stpg_prefix []u8, stpg_payload []u8, mut stp
 	stpg_buf[500] ^= u8(0x01)
 }
 
-fn check_storage_jrnl_compat(golden_jrnl []u8, p1 []u8, p2 []u8, p3 []u8, mut jrnl_buf []u8, mut corrupt []u8, mut corrupt_hdr []u8, lim Limits) ! {
-	// 40-byte JRHD file header (version=1, flags=1 crc32c, jid=1, next_seq=4, snap_seq=0, snap_len=0)
+fn write_storage_jrhd_into(mut jrnl_buf []u8, lim Limits) !u64 {
 	mut hw := new_writer_into(mut jrnl_buf, .little, lim)!
 	hw.write_u8(`J`)!
 	hw.write_u8(`R`)!
@@ -1127,20 +1126,10 @@ fn check_storage_jrnl_compat(golden_jrnl []u8, p1 []u8, p2 []u8, p3 []u8, mut jr
 	jrnl_buf[37] = u8((jrhd_crc >> 8) & u32(0xff))
 	jrnl_buf[38] = u8((jrhd_crc >> 16) & u32(0xff))
 	jrnl_buf[39] = u8((jrhd_crc >> 24) & u32(0xff))
+	return u64(jrhd_crc)
+}
 
-	mut jrnl_tail0 := unsafe { jrnl_buf[40..] }
-	n1 := encode_storage_jrnl_record_into(mut jrnl_tail0, 1, 1, 1, 0, p1, lim)!
-	assert n1 == 40
-	mut jrnl_tail1 := unsafe { jrnl_buf[80..] }
-	n2 := encode_storage_jrnl_record_into(mut jrnl_tail1, 1, 1, 2, 40, p2, lim)!
-	assert n2 == 39
-	mut jrnl_tail2 := unsafe { jrnl_buf[119..] }
-	n3 := encode_storage_jrnl_record_into(mut jrnl_tail2, 1, 1, 3, 80, p3, lim)!
-	assert n3 == 41
-	assert jrnl_buf == golden_jrnl
-
-	// Clean read of JRHD + 3 event records up to r.is_eof() == true
-	mut jr := new_reader(golden_jrnl, .little, lim)!
+fn check_storage_jrhd_header(mut jr Reader, expected_crc u32) ! {
 	jm0 := jr.read_u8()!
 	jm1 := jr.read_u8()!
 	jm2 := jr.read_u8()!
@@ -1156,7 +1145,27 @@ fn check_storage_jrnl_compat(golden_jrnl []u8, p1 []u8, p2 []u8, p3 []u8, mut jr
 	assert jm0 == `J` && jm1 == `R` && jm2 == `H` && jm3 == `D`
 	assert jver == u16(1) && jflags == u8(1) && jres == u8(0)
 	assert jid == u64(1) && jnseq == u64(4) && jsseq == u64(0) && jslen == u32(0)
-	assert jhcrc == jrhd_crc && jr.position() == 40
+	assert jhcrc == expected_crc && jr.position() == 40
+}
+
+fn check_storage_jrnl_compat(golden_jrnl []u8, p1 []u8, p2 []u8, p3 []u8, mut jrnl_buf []u8, mut corrupt []u8, mut corrupt_hdr []u8, lim Limits) ! {
+	// 40-byte JRHD file header (version=1, flags=1 crc32c, jid=1, next_seq=4, snap_seq=0, snap_len=0)
+	jrhd_crc := write_storage_jrhd_into(mut jrnl_buf, lim)!
+
+	mut jrnl_tail0 := unsafe { jrnl_buf[40..] }
+	n1 := encode_storage_jrnl_record_into(mut jrnl_tail0, 1, 1, 1, 0, p1, lim)!
+	assert n1 == 40
+	mut jrnl_tail1 := unsafe { jrnl_buf[80..] }
+	n2 := encode_storage_jrnl_record_into(mut jrnl_tail1, 1, 1, 2, 40, p2, lim)!
+	assert n2 == 39
+	mut jrnl_tail2 := unsafe { jrnl_buf[119..] }
+	n3 := encode_storage_jrnl_record_into(mut jrnl_tail2, 1, 1, 3, 80, p3, lim)!
+	assert n3 == 41
+	assert jrnl_buf == golden_jrnl
+
+	// Clean read of JRHD + 3 event records up to r.is_eof() == true
+	mut jr := new_reader(golden_jrnl, .little, lim)!
+	check_storage_jrhd_header(mut jr, u32(jrhd_crc))!
 
 	rec1 := read_storage_jrnl_record(mut jr)!
 	assert rec1.kind == 1 && rec1.flags == 1 && rec1.seq == 1 && rec1.prev_offset == 0
