@@ -700,6 +700,7 @@ fn test_dictionary_roundtrip_mismatch_and_concurrent_decode() {
 	}
 
 	mut dict_ptr := unsafe { &Dictionary(vcalloc(int(sizeof(Dictionary)))) }
+	assert dict_ptr != unsafe { nil }
 	unsafe {
 		*dict_ptr = make_test_dict(lim)
 	}
@@ -796,6 +797,7 @@ fn test_dictionary_concurrent_decode() {
 		unsafe { s1.free() }
 	}
 	mut dict_ptr := unsafe { &Dictionary(vcalloc(int(sizeof(Dictionary)))) }
+	assert dict_ptr != unsafe { nil }
 	unsafe {
 		*dict_ptr = make_test_dict(lim)
 	}

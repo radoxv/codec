@@ -1018,6 +1018,7 @@ fn test_concurrent_immutable_readers() {
 		unsafe { specs.free() }
 	}
 	mut s_ptr := unsafe { &Schema(vcalloc(int(sizeof(Schema)))) }
+	assert s_ptr != unsafe { nil }
 	unsafe {
 		*s_ptr = must_new_schema('Reading', ver, specs, lim)
 	}

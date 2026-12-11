@@ -29,6 +29,9 @@ fn demo_add_one(args &interop.AbiArg, argc i32, out &interop.AbiArg, _ voidptr) 
 
 fn check_core_read(data []u8, framed_slice []u8, limits codec.Limits) ! {
 	mut r := unsafe { &codec.Reader(vcalloc(int(sizeof(codec.Reader)))) }
+	if r == unsafe { nil } {
+		return error('unable to allocate reader')
+	}
 	defer {
 		unsafe { free(r) }
 	}
@@ -63,6 +66,9 @@ fn run_core_demo(limits codec.Limits) ! {
 
 fn run_wire_demo(s &schema.Schema, limits codec.Limits) ! {
 	mut pb := unsafe { &schema_codec.CompiledCodec(vcalloc(int(sizeof(schema_codec.CompiledCodec)))) }
+	if pb == unsafe { nil } {
+		return error('unable to allocate compiled codec')
+	}
 	defer {
 		pb.destroy()
 		unsafe { free(pb) }
@@ -71,6 +77,9 @@ fn run_wire_demo(s &schema.Schema, limits codec.Limits) ! {
 		*pb = schema_codec.compile(s, .protobuf_wire, .canonical, .reject, limits)!
 	}
 	mut rec := unsafe { &schema_codec.Record(vcalloc(int(sizeof(schema_codec.Record)))) }
+	if rec == unsafe { nil } {
+		return error('unable to allocate record')
+	}
 	defer {
 		rec.destroy()
 		unsafe { free(rec) }
@@ -85,6 +94,9 @@ fn run_wire_demo(s &schema.Schema, limits codec.Limits) ! {
 		unsafe { wire.free() }
 	}
 	mut decoded := unsafe { &schema_codec.Record(vcalloc(int(sizeof(schema_codec.Record)))) }
+	if decoded == unsafe { nil } {
+		return error('unable to allocate decoded record')
+	}
 	defer {
 		decoded.destroy()
 		unsafe { free(decoded) }

@@ -45,6 +45,8 @@ bounded streaming compression, and C ABI interop (pinned compiler in
 - Update `CHANGELOG.md` under `## [Unreleased]` for code, build, and contract
   PRs unless `skip-changelog` is applied. On green code PRs, consider a
   [Countergreen](https://github.com/rad-ox/countergreen) review before merge.
+  Use [Assertide](https://github.com/rad-ox/assertide) to check scoped claims
+  against their evidence; it does not authorize merges.
 
 ## Verify
 

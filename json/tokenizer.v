@@ -56,7 +56,7 @@ fn hex_val(b u8) int {
 }
 
 fn parse_hex4(input []u8, pos int) !u32 {
-	if pos + 4 > input.len {
+	if input.len - pos < 4 {
 		return errors.new_literal(err_invalid_escape, .corrupt, 'truncated unicode escape')
 	}
 	mut val := u32(0)
@@ -157,7 +157,7 @@ fn scan_string_token(input []u8, start int, max_string_bytes u64) !int {
 				code := parse_hex4(input, p + 1)!
 				p += 5
 				if code >= 0xd800 && code <= 0xdbff {
-					if p + 6 > input.len || input[p] != `\\` || input[p + 1] != `u` {
+					if input.len - p < 6 || input[p] != `\\` || input[p + 1] != `u` {
 						return errors.new_literal(err_invalid_surrogate, .corrupt, 'lone high utf-16 surrogate')
 					}
 					low := parse_hex4(input, p + 2)!
@@ -324,7 +324,7 @@ fn (t &Tokenizer) scan_value_at(p int) !(Token, int, TokState, int, bool) {
 		return tok, end_pos, t.after_scalar_state(t.depth), t.depth, false
 	}
 	if b == `t` {
-		if p + 4 <= t.input.len && t.input[p + 1] == `r` && t.input[p + 2] == `u`
+		if t.input.len - p >= 4 && t.input[p + 1] == `r` && t.input[p + 2] == `u`
 			&& t.input[p + 3] == `e` {
 			tok := Token{
 				kind:  .bool_true
@@ -337,7 +337,7 @@ fn (t &Tokenizer) scan_value_at(p int) !(Token, int, TokState, int, bool) {
 		return errors.new_literal(err_syntax, .corrupt, 'invalid literal')
 	}
 	if b == `f` {
-		if p + 5 <= t.input.len && t.input[p + 1] == `a` && t.input[p + 2] == `l`
+		if t.input.len - p >= 5 && t.input[p + 1] == `a` && t.input[p + 2] == `l`
 			&& t.input[p + 3] == `s` && t.input[p + 4] == `e` {
 			tok := Token{
 				kind:  .bool_false
@@ -350,7 +350,7 @@ fn (t &Tokenizer) scan_value_at(p int) !(Token, int, TokState, int, bool) {
 		return errors.new_literal(err_syntax, .corrupt, 'invalid literal')
 	}
 	if b == `n` {
-		if p + 4 <= t.input.len && t.input[p + 1] == `u` && t.input[p + 2] == `l`
+		if t.input.len - p >= 4 && t.input[p + 1] == `u` && t.input[p + 2] == `l`
 			&& t.input[p + 3] == `l` {
 			tok := Token{
 				kind:  .null_lit

@@ -836,10 +836,10 @@ fn inflate_zlib(input []u8, limits Limits, mut bt BudgetTracker) ![]u8 {
 		}
 	}
 	pos := 2 + consumed
-	if pos + 4 > input.len {
+	if input.len - pos < 4 {
 		return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated zlib adler32 trailer')
 	}
-	if pos + 4 < input.len {
+	if input.len - pos > 4 {
 		return errors.new_literal(err_corrupt_stream, .corrupt, 'trailing bytes after zlib stream')
 	}
 	expected_adler := (u32(input[pos]) << 24) | (u32(input[pos + 1]) << 16) | (u32(input[pos + 2]) << 8) | u32(input[pos + 3])
@@ -864,12 +864,12 @@ fn inflate_gzip(input []u8, limits Limits, mut bt BudgetTracker) ![]u8 {
 	}
 	mut pos := 10
 	if (flg & 0x04) != 0 {
-		if pos + 2 > input.len {
+		if input.len - pos < 2 {
 			return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated gzip FEXTRA')
 		}
 		xlen := int(u16(input[pos]) | (u16(input[pos + 1]) << 8))
 		pos += 2
-		if pos + xlen > input.len {
+		if xlen > input.len - pos {
 			return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated gzip FEXTRA payload')
 		}
 		pos += xlen
@@ -893,7 +893,7 @@ fn inflate_gzip(input []u8, limits Limits, mut bt BudgetTracker) ![]u8 {
 		pos++
 	}
 	if (flg & 0x02) != 0 {
-		if pos + 2 > input.len {
+		if input.len - pos < 2 {
 			return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated gzip FHCRC')
 		}
 		expected_hcrc := u16(input[pos]) | (u16(input[pos + 1]) << 8)
@@ -911,10 +911,10 @@ fn inflate_gzip(input []u8, limits Limits, mut bt BudgetTracker) ![]u8 {
 		}
 	}
 	tpos := pos + consumed
-	if tpos + 8 > input.len {
+	if input.len - tpos < 8 {
 		return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated gzip trailer')
 	}
-	if tpos + 8 < input.len {
+	if input.len - tpos > 8 {
 		return errors.new_literal(err_corrupt_stream, .corrupt, 'trailing bytes after gzip stream')
 	}
 	expected_crc := u32(input[tpos]) | (u32(input[tpos + 1]) << 8) | (u32(input[tpos + 2]) << 16) | (u32(input[tpos + 3]) << 24)
@@ -1080,7 +1080,7 @@ fn deflate_raw(data []u8, level Level) ![]u8 {
 	for i < data.len {
 		mut best_len := 0
 		mut best_dist := 0
-		if i + 3 <= data.len {
+		if data.len - i >= 3 {
 			h := ((u32(data[i]) << 10) ^ (u32(data[i + 1]) << 5) ^ u32(data[i + 2])) & u32(8191)
 			mut cur := head[h]
 			prev[i] = cur
@@ -1112,7 +1112,7 @@ fn deflate_raw(data []u8, level Level) ![]u8 {
 			end := i + best_len
 			i++
 			for i < end {
-				if i + 3 <= data.len {
+				if data.len - i >= 3 {
 					h2 := ((u32(data[i]) << 10) ^ (u32(data[i + 1]) << 5) ^ u32(data[i + 2])) & u32(8191)
 					prev[i] = head[h2]
 					head[h2] = i32(i)

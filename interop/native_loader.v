@@ -35,7 +35,7 @@ fn is_valid_utf8_no_nul(s string) (bool, bool) {
 			continue
 		}
 		if b0 >= 0xc2 && b0 <= 0xdf {
-			if i + 1 >= s.len {
+			if s.len - i < 2 {
 				return false, false
 			}
 			b1 := s[i + 1]
@@ -44,7 +44,7 @@ fn is_valid_utf8_no_nul(s string) (bool, bool) {
 			}
 			i += 2
 		} else if b0 >= 0xe0 && b0 <= 0xef {
-			if i + 2 >= s.len {
+			if s.len - i < 3 {
 				return false, false
 			}
 			b1 := s[i + 1]
@@ -60,7 +60,7 @@ fn is_valid_utf8_no_nul(s string) (bool, bool) {
 			}
 			i += 3
 		} else if b0 >= 0xf0 && b0 <= 0xf4 {
-			if i + 3 >= s.len {
+			if s.len - i < 4 {
 				return false, false
 			}
 			b1 := s[i + 1]

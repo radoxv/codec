@@ -68,7 +68,7 @@ fn xxh32_range(data []u8, start int, end int, seed u32) u32 {
 		h = seed + xxh_prime32_5
 	}
 	h += u32(n)
-	for pos + 4 <= end {
+	for end - pos >= 4 {
 		h += read_u32_le(data, pos) * xxh_prime32_3
 		h = rotl32(h, 17) * xxh_prime32_4
 		pos += 4
@@ -132,7 +132,7 @@ fn lz4_decode_block_range(input []u8, blk_start int, blk_end int, dict_payload [
 				}
 			}
 		}
-		if bpos + lit_len > blk_end {
+		if lit_len > blk_end - bpos {
 			return errors.new_literal(err_corrupt_stream, .corrupt, 'lz4 literal run exceeds block')
 		}
 		limits.check(base_consumed + u64(bpos - blk_start + lit_len), u64(out.len) + u64(lit_len))!
@@ -141,13 +141,13 @@ fn lz4_decode_block_range(input []u8, blk_start int, blk_end int, dict_payload [
 		if bpos == blk_end {
 			break
 		}
-		if bpos + 2 > blk_end {
+		if blk_end - bpos < 2 {
 			return errors.new_literal(err_corrupt_stream, .corrupt, 'truncated lz4 match offset')
 		}
 		offset := int(read_u16_le(input, bpos))
 		bpos += 2
 		block_written := out.len - block_start_out
-		if offset == 0 || u64(offset) > u64(block_written) + u64(dict_payload.len) {
+		if offset == 0 || (offset > block_written && offset - block_written > dict_payload.len) {
 			return errors.new_literal(err_corrupt_stream, .corrupt, 'lz4 match offset out of range')
 		}
 		mut match_len := int(token & 0x0f) + 4
@@ -215,7 +215,7 @@ fn lz4_decode_frame(input []u8, limits Limits, dict &Dictionary, mut bt BudgetTr
 	mut pos := 6
 	mut content_size := u64(0)
 	if c_size_flag {
-		if pos + 8 > input.len {
+		if input.len - pos < 8 {
 			return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated lz4 content size')
 		}
 		content_size = read_u64_le(input, pos)
@@ -226,7 +226,7 @@ fn lz4_decode_frame(input []u8, limits Limits, dict &Dictionary, mut bt BudgetTr
 	}
 	mut frame_dict_id := u32(0)
 	if dict_flag {
-		if pos + 4 > input.len {
+		if input.len - pos < 4 {
 			return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated lz4 dictionary id')
 		}
 		frame_dict_id = read_u32_le(input, pos)
@@ -266,7 +266,7 @@ fn lz4_decode_frame(input []u8, limits Limits, dict &Dictionary, mut bt BudgetTr
 		}
 	}
 	for {
-		if pos + 4 > input.len {
+		if input.len - pos < 4 {
 			return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated lz4 block header')
 		}
 		blk_raw := read_u32_le(input, pos)
@@ -279,11 +279,11 @@ fn lz4_decode_frame(input []u8, limits Limits, dict &Dictionary, mut bt BudgetTr
 		if blk_size > max_blk {
 			return errors.new_literal(err_corrupt_stream, .corrupt, 'lz4 block exceeds max block size')
 		}
-		if pos + blk_size > input.len {
+		if blk_size > input.len - pos {
 			return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated lz4 block data')
 		}
 		if b_checksum {
-			if pos + blk_size + 4 > input.len {
+			if input.len - pos - blk_size < 4 {
 				return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated lz4 block checksum')
 			}
 			expected_bc := read_u32_le(input, pos + blk_size)
@@ -304,7 +304,7 @@ fn lz4_decode_frame(input []u8, limits Limits, dict &Dictionary, mut bt BudgetTr
 		}
 	}
 	if c_checksum {
-		if pos + 4 > input.len {
+		if input.len - pos < 4 {
 			return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated lz4 content checksum')
 		}
 		expected_cc := read_u32_le(input, pos)

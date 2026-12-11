@@ -750,6 +750,7 @@ fn test_concurrent_readonly_json_views_tsan() {
 		unsafe { raw.free() }
 	}
 	mut doc_ptr := unsafe { &JsonDocument(vcalloc(int(sizeof(JsonDocument)))) }
+	assert doc_ptr != unsafe { nil }
 	unsafe {
 		*doc_ptr = parse(raw, lim, .reject) or {
 			free(doc_ptr)

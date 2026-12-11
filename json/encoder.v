@@ -148,13 +148,13 @@ fn escaped_utf8_len(src []u8, esc EscapePolicy) int {
 		} else {
 			mut cp := u32(0)
 			mut step := 1
-			if (b & 0xe0) == 0xc0 && i + 1 < src.len {
+			if (b & 0xe0) == 0xc0 && src.len - i >= 2 {
 				cp = (u32(b & 0x1f) << 6) | u32(src[i + 1] & 0x3f)
 				step = 2
-			} else if (b & 0xf0) == 0xe0 && i + 2 < src.len {
+			} else if (b & 0xf0) == 0xe0 && src.len - i >= 3 {
 				cp = (u32(b & 0x0f) << 12) | (u32(src[i + 1] & 0x3f) << 6) | u32(src[i + 2] & 0x3f)
 				step = 3
-			} else if (b & 0xf8) == 0xf0 && i + 3 < src.len {
+			} else if (b & 0xf8) == 0xf0 && src.len - i >= 4 {
 				cp = (u32(b & 0x07) << 18) | (u32(src[i + 1] & 0x3f) << 12) | (u32(src[i + 2] & 0x3f) << 6) | u32(src[i + 3] & 0x3f)
 				step = 4
 			}
@@ -238,13 +238,13 @@ fn write_escaped_utf8(mut dst []u8, start_pos int, src []u8, esc EscapePolicy) i
 		} else {
 			mut cp := u32(0)
 			mut step := 1
-			if (b & 0xe0) == 0xc0 && i + 1 < src.len {
+			if (b & 0xe0) == 0xc0 && src.len - i >= 2 {
 				cp = (u32(b & 0x1f) << 6) | u32(src[i + 1] & 0x3f)
 				step = 2
-			} else if (b & 0xf0) == 0xe0 && i + 2 < src.len {
+			} else if (b & 0xf0) == 0xe0 && src.len - i >= 3 {
 				cp = (u32(b & 0x0f) << 12) | (u32(src[i + 1] & 0x3f) << 6) | u32(src[i + 2] & 0x3f)
 				step = 3
-			} else if (b & 0xf8) == 0xf0 && i + 3 < src.len {
+			} else if (b & 0xf8) == 0xf0 && src.len - i >= 4 {
 				cp = (u32(b & 0x07) << 18) | (u32(src[i + 1] & 0x3f) << 12) | (u32(src[i + 2] & 0x3f) << 6) | u32(src[i + 3] & 0x3f)
 				step = 4
 			}
@@ -290,7 +290,13 @@ pub fn new_encoder(capacity int, limits JsonLimits, esc EscapePolicy) !OwnedEnco
 		return errors.new_literal(err_invalid_limits, .invalid_input, 'encoder capacity must be > 0')
 	}
 	mut buf := []u8{len: capacity}
-	enc := new_encoder_into(mut buf, limits, esc)!
+	enc := Encoder{
+		limits:      limits
+		esc:         esc
+		dst:         buf
+		state:       .root_empty
+		initialized: true
+	}
 	return OwnedEncoder{
 		buf:         buf
 		enc:         enc
