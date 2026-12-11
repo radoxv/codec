@@ -42,14 +42,14 @@ fn snappy_write_varint(mut out []u8, val_in u32) ! {
 	append_byte(mut out, u8(v))!
 }
 
-fn snappy_decode_block_into(block []u8, base_consumed u64, limits Limits, mut out []u8, mut bt BudgetTracker) ! {
+fn snappy_decode_block_into(block []u8, base_consumed u64, base_out_offset u64, limits Limits, mut out []u8, mut bt BudgetTracker) ! {
 	uncomp_u32, mut pos := snappy_read_varint(block, 0)!
 	uncomp_len := int(uncomp_u32)
 	if uncomp_len > 65536 {
 		return errors.new_literal(err_corrupt_stream, .corrupt, 'snappy chunk uncompressed length exceeds 65536')
 	}
 	chunk_start := out.len
-	if u64(chunk_start) + u64(uncomp_len) > limits.max_output_bytes {
+	if base_out_offset + u64(chunk_start) + u64(uncomp_len) > limits.max_output_bytes {
 		return errors.new_literal(err_output_too_large, .limit_exceeded, 'decompressed output exceeds max_output_bytes')
 	}
 	for pos < block.len {
@@ -76,7 +76,8 @@ fn snappy_decode_block_into(block []u8, base_consumed u64, limits Limits, mut ou
 			if lit_len > block.len - pos {
 				return errors.new_literal(err_corrupt_stream, .corrupt, 'snappy literal exceeds block')
 			}
-			limits.check(base_consumed + u64(pos + lit_len), u64(out.len) + u64(lit_len))!
+			limits.check(base_consumed + u64(pos + lit_len), base_out_offset + u64(out.len) +
+				u64(lit_len))!
 			if (out.len - chunk_start) + lit_len > uncomp_len {
 				return errors.new_literal(err_corrupt_stream, .corrupt, 'snappy block output exceeds declared length')
 			}
@@ -110,7 +111,7 @@ fn snappy_decode_block_into(block []u8, base_consumed u64, limits Limits, mut ou
 			if offset == 0 || offset > u64(out.len - chunk_start) {
 				return errors.new_literal(err_corrupt_stream, .corrupt, 'snappy copy offset out of range')
 			}
-			limits.check(base_consumed + u64(pos), u64(out.len) + u64(copy_len))!
+			limits.check(base_consumed + u64(pos), base_out_offset + u64(out.len) + u64(copy_len))!
 			if (out.len - chunk_start) + copy_len > uncomp_len {
 				return errors.new_literal(err_corrupt_stream, .corrupt, 'snappy copy exceeds declared length')
 			}
@@ -126,14 +127,15 @@ fn snappy_decode_block_into(block []u8, base_consumed u64, limits Limits, mut ou
 	}
 }
 
-fn snappy_decode_chunk(ctype u8, chunk []u8, base_consumed u64, limits Limits, mut out []u8, mut bt BudgetTracker) ! {
+fn snappy_decode_chunk(ctype u8, chunk []u8, base_consumed u64, base_out_offset u64, limits Limits, mut out []u8, mut bt BudgetTracker) ! {
 	if ctype == 0x00 {
 		if chunk.len < 4 {
 			return errors.new_literal(err_corrupt_stream, .corrupt, 'snappy compressed chunk missing crc')
 		}
 		expected_crc := read_u32_le(chunk, 0)
 		chunk_start := out.len
-		snappy_decode_block_into(chunk[4..], base_consumed + 4, limits, mut out, mut bt)!
+		snappy_decode_block_into(chunk[4..], base_consumed + 4, base_out_offset, limits, mut
+			out, mut bt)!
 		actual_crc := snappy_mask_crc(out[chunk_start..])
 		if actual_crc != expected_crc {
 			return errors.new_literal(err_corrupt_checksum, .corrupt, 'snappy chunk crc32c mismatch')
@@ -144,7 +146,8 @@ fn snappy_decode_chunk(ctype u8, chunk []u8, base_consumed u64, limits Limits, m
 		}
 		expected_crc := read_u32_le(chunk, 0)
 		payload := chunk[4..]
-		limits.check(base_consumed + u64(chunk.len), u64(out.len) + u64(payload.len))!
+		limits.check(base_consumed + u64(chunk.len), base_out_offset + u64(out.len) +
+			u64(payload.len))!
 		actual_crc := snappy_mask_crc(payload)
 		if actual_crc != expected_crc {
 			return errors.new_literal(err_corrupt_checksum, .corrupt, 'snappy uncompressed chunk crc32c mismatch')
@@ -195,8 +198,8 @@ fn snappy_decode_frame(input []u8, limits Limits, mut bt BudgetTracker) ![]u8 {
 		if clen > input.len - pos {
 			return errors.new_literal(err_unexpected_eof, .corrupt, 'truncated snappy chunk payload')
 		}
-		snappy_decode_chunk(ctype, input[pos..pos + clen], u64(pos), limits, mut out, mut
-			bt)!
+		snappy_decode_chunk(ctype, input[pos..pos + clen], u64(pos), u64(0), limits, mut
+			out, mut bt)!
 		pos += clen
 	}
 	ok = true

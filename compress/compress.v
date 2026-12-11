@@ -460,8 +460,9 @@ fn (mut d Decoder) feed_snappy() ! {
 		}
 		payload_start := d.in_pos + 4
 		before_out := d.out_buf.len
+		base_out_offset := d.total_out - u64(before_out)
 		snappy_decode_chunk(ctype, d.in_buf[payload_start..payload_start + clen], d.consumed_in + 4,
-			d.limits, mut d.out_buf, mut bt) or {
+			base_out_offset, d.limits, mut d.out_buf, mut bt) or {
 			d.st = .failed
 			return err
 		}

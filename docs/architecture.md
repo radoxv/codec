@@ -28,7 +28,7 @@ External runtime dependencies declared in `v.mod` and enforced by
 
 - `radoxv/base` (`v0.2.2`): `base.errors`, `base.validate`, `base.resources`
 - `radoxv/memory` (`v0.1.0`): `memory`, `memory.layout`
-- `radoxv/kernels` (`v0.1.0`): `kernels.bits`, `kernels.bytes`
+- `radoxv/kernels` (`v0.2.0`): `kernels.bits`, `kernels.bytes`
 - Audited V `0.5.3` `vlib` only: `io`, `math`, `strconv` (plus normative C header `interop/codec_abi.h`; `vlib/dl` is intentionally NOT imported because of `-gc none` diagnostic/Windows `to_wide()` leaks)
 
 Forbidden prefixes in production code: `collections`, `tasks`, `flow`,

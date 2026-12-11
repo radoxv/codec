@@ -1300,3 +1300,335 @@ fn test_deflate_incomplete_huffman_rejected() {
 		}
 	}
 }
+
+fn drain_decoder_all(mut dec Decoder, mut out []u8) ! {
+	mut scratch := []u8{len: 4096}
+	defer {
+		unsafe { scratch.free() }
+	}
+	for {
+		n := dec.read(mut scratch)!
+		if n == 0 {
+			break
+		}
+		append_slice(mut out, scratch[0..n])!
+	}
+}
+
+fn test_snappy_streaming_cumulative_limits_across_drains() {
+	gen_lim := make_test_limits()
+	// 128 KiB payload -> 2 Snappy chunks (64 KiB each)
+	mut payload := []u8{len: 131072, init: u8(`A`)}
+	defer {
+		unsafe { payload.free() }
+	}
+	mut enc := encode(payload, .snappy_frame, .fast, gen_lim) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	defer {
+		enc.destroy()
+	}
+	enc_bytes := enc.bytes()
+	assert enc_bytes.len > 14
+	clen1 := int(u32(enc_bytes[11]) | (u32(enc_bytes[12]) << 8) | (u32(enc_bytes[13]) << 16))
+	chunk1_end := 10 + 4 + clen1
+	assert chunk1_end < enc_bytes.len
+
+	// 1. max_output_bytes (30505) across 3 drain schedules
+	out_lim := Limits{
+		max_input_bytes:       1024 * 1024
+		max_output_bytes:      100000
+		max_expansion_ratio:   10000
+		min_ratio_check_bytes: 64
+		max_memory_bytes:      100000
+		max_dictionary_bytes:  4096
+	}
+	if mut ob := decode(enc_bytes, .snappy_frame, out_lim) {
+		ob.destroy()
+		assert false
+	} else {
+		assert err.code() == err_output_too_large
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+	}
+
+	// Drain after chunk 1, then feed chunk 2 -> must still fail with err_output_too_large
+	mut dec_drain := new_decoder(.snappy_frame, out_lim) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	defer {
+		dec_drain.destroy()
+	}
+	dec_drain.feed(enc_bytes[0..chunk1_end]) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	mut drained1 := []u8{cap: 65536}
+	defer {
+		unsafe { drained1.free() }
+	}
+	drain_decoder_all(mut dec_drain, mut drained1) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	assert drained1.len == 65536
+	if _ := dec_drain.feed(enc_bytes[chunk1_end..]) {
+		assert false
+	} else {
+		assert err.code() == err_output_too_large
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+	}
+	assert dec_drain.state() == .failed
+
+	// Drain only at the end -> must fail with err_output_too_large
+	mut dec_delay := new_decoder(.snappy_frame, out_lim) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	defer {
+		dec_delay.destroy()
+	}
+	if _ := dec_delay.feed(enc_bytes) {
+		assert false
+	} else {
+		assert err.code() == err_output_too_large
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+	}
+	assert dec_delay.state() == .failed
+
+	// 2. max_expansion_ratio (30506) across 3 drain schedules:
+	// min_ratio_check_bytes = 70000 lets chunk 1 (65536 B) pass, then chunk 2 must fail even after draining!
+	ratio_lim := Limits{
+		max_input_bytes:       1024 * 1024
+		max_output_bytes:      200000
+		max_expansion_ratio:   4
+		min_ratio_check_bytes: 70000
+		max_memory_bytes:      200000
+		max_dictionary_bytes:  4096
+	}
+	if mut ob := decode(enc_bytes, .snappy_frame, ratio_lim) {
+		ob.destroy()
+		assert false
+	} else {
+		assert err.code() == err_ratio_exceeded
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+	}
+
+	mut r_drain := new_decoder(.snappy_frame, ratio_lim) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	defer {
+		r_drain.destroy()
+	}
+	r_drain.feed(enc_bytes[0..chunk1_end]) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	mut drained2 := []u8{cap: 65536}
+	defer {
+		unsafe { drained2.free() }
+	}
+	drain_decoder_all(mut r_drain, mut drained2) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	assert drained2.len == 65536
+	if _ := r_drain.feed(enc_bytes[chunk1_end..]) {
+		assert false
+	} else {
+		assert err.code() == err_ratio_exceeded
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+	}
+	assert r_drain.state() == .failed
+
+	mut r_delay := new_decoder(.snappy_frame, ratio_lim) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	defer {
+		r_delay.destroy()
+	}
+	if _ := r_delay.feed(enc_bytes) {
+		assert false
+	} else {
+		assert err.code() == err_ratio_exceeded
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+	}
+	assert r_delay.state() == .failed
+
+	// 3. Valid multi-chunk stream within limits succeeds identically across all 3 schedules
+	ok_lim := Limits{
+		max_input_bytes:       1024 * 1024
+		max_output_bytes:      131072
+		max_expansion_ratio:   5000
+		min_ratio_check_bytes: 64
+		max_memory_bytes:      131072
+		max_dictionary_bytes:  4096
+	}
+	mut ok_one := decode(enc_bytes, .snappy_frame, ok_lim) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	defer {
+		ok_one.destroy()
+	}
+	assert bytes.equal_bytes(ok_one.bytes(), payload)
+
+	mut ok_drain := new_decoder(.snappy_frame, ok_lim) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	defer {
+		ok_drain.destroy()
+	}
+	ok_drain.feed(enc_bytes[0..chunk1_end]) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	mut ok_out1 := []u8{cap: 131072}
+	defer {
+		unsafe { ok_out1.free() }
+	}
+	drain_decoder_all(mut ok_drain, mut ok_out1) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	ok_drain.feed(enc_bytes[chunk1_end..]) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	ok_drain.finish() or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	drain_decoder_all(mut ok_drain, mut ok_out1) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	assert bytes.equal_bytes(ok_out1, payload)
+
+	mut ok_delay := new_decoder(.snappy_frame, ok_lim) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	defer {
+		ok_delay.destroy()
+	}
+	ok_delay.feed(enc_bytes) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	ok_delay.finish() or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	mut ok_out2 := []u8{cap: 131072}
+	defer {
+		unsafe { ok_out2.free() }
+	}
+	drain_decoder_all(mut ok_delay, mut ok_out2) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	assert bytes.equal_bytes(ok_out2, payload)
+}

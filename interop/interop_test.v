@@ -584,32 +584,83 @@ fn test_call_frame_and_abi_status() {
 	assert false
 }
 
+fn exec_cmd_args(a0 string, a1 string, a2 string, a3 string, a4 string, a5 string, a6 string, a7 string, a8 string, a9 string, count int) bool {
+	mut args := []string{cap: count}
+	defer {
+		unsafe {
+			(&array(&args)).free()
+		}
+	}
+	args << a0
+	args << a1
+	args << a2
+	args << a3
+	args << a4
+	args << a5
+	args << a6
+	args << a7
+	args << a8
+	if count == 10 {
+		args << a9
+	}
+	res := os.exec(args)
+	unsafe {
+		res.output.free()
+	}
+	return res.exit_code == 0
+}
+
+fn try_compile_windows_dll(cc_name string, is_msvc bool, interop_dir string, c_path string, dll_path string, tmp_dir string) bool {
+	cc_path := os.find_abs_path_of_executable(cc_name) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		return false
+	}
+	mut inc_arg := ''
+	mut fo_arg := ''
+	mut fe_arg := ''
+	mut imp_arg := ''
+	defer {
+		unsafe {
+			inc_arg.free()
+			fo_arg.free()
+			fe_arg.free()
+			imp_arg.free()
+			cc_path.free()
+		}
+	}
+	if is_msvc {
+		inc_arg = '/I${interop_dir}'
+		fo_arg = '/Fo:${tmp_dir}\\plugin.obj'
+		fe_arg = '/Fe:${dll_path}'
+		imp_arg = '/IMPLIB:${tmp_dir}\\plugin.lib'
+		return exec_cmd_args(cc_path, '/nologo', '/LD', '/std:c11', inc_arg, fo_arg, c_path,
+			fe_arg, '/link', imp_arg, 10)
+	}
+	inc_arg = '-I${interop_dir}'
+	return exec_cmd_args(cc_path, '-shared', '-O2', '-Wall', '-Wextra', inc_arg, '-o',
+		dll_path, c_path, '', 9)
+}
+
 fn test_real_c_shared_library_oracle_and_abi_probe() {
-	$if linux {
-		tmp_dir := '/tmp/codec_interop_test_${os.getpid()}'
-		defer {
-			unsafe {
-				tmp_dir.free()
-			}
-		}
-		if unsafe { C.mkdir(&char(tmp_dir.str), 0o700) } != 0 {
-			assert false
-			return
-		}
-		c_path := '${tmp_dir}/plugin.c'
-		so_path := '${tmp_dir}/libplugin.so'
-		defer {
-			unsafe {
-				C.remove(&char(so_path.str))
-				C.remove(&char(c_path.str))
-				C.rmdir(&char(tmp_dir.str))
-				c_path.free()
-				so_path.free()
-			}
-		}
+	$if linux || windows {
 		c_src := '#include <stdint.h>
 #include <stddef.h>
 #include "codec_abi.h"
+
+#if defined(_WIN32)
+#define CODEC_TEST_EXPORT __declspec(dllexport)
+#else
+#define CODEC_TEST_EXPORT
+#endif
+
+#if defined(_MSC_VER) && !defined(__clang__) && (!defined(__STDC_VERSION__) || __STDC_VERSION__ < 201112L)
+#define CODEC_TEST_ALIGNOF(T) __alignof(T)
+#else
+#define CODEC_TEST_ALIGNOF(T) _Alignof(T)
+#endif
 
 typedef struct GoldenStruct {
 	uint8_t a;
@@ -617,35 +668,38 @@ typedef struct GoldenStruct {
 	int32_t c;
 } GoldenStruct;
 
-int32_t test_abi_probe(CodecAbiDescriptor* out) {
+CODEC_TEST_EXPORT int32_t codec_test_probe(CodecAbiDescriptor* out) {
 	if (!out) return -1;
 	out->major = 1;
 	out->minor = 2;
 	out->patch = 3;
 	out->reserved = 0;
-	out->layout_hash = 0x80000000cafe1234ULL;
+	out->layout_hash = 0x5aff2e12674f079aULL;
 	return 0;
 }
 
-int32_t test_abi_probe_bad_reserved(CodecAbiDescriptor* out) {
+CODEC_TEST_EXPORT int32_t codec_test_probe_bad_reserved(CodecAbiDescriptor* out) {
 	if (!out) return -1;
 	out->major = 1;
 	out->minor = 2;
 	out->patch = 3;
 	out->reserved = 1;
-	out->layout_hash = 0x80000000cafe1234ULL;
+	out->layout_hash = 0x5aff2e12674f079aULL;
 	return 0;
 }
 
-void test_layout_oracle(uint64_t* out_vals) {
+CODEC_TEST_EXPORT void codec_test_layout_oracle(uint64_t* out_vals) {
 	out_vals[0] = (uint64_t)sizeof(GoldenStruct);
-	out_vals[1] = (uint64_t)_Alignof(GoldenStruct);
+	out_vals[1] = (uint64_t)CODEC_TEST_ALIGNOF(GoldenStruct);
 	out_vals[2] = (uint64_t)offsetof(GoldenStruct, a);
 	out_vals[3] = (uint64_t)offsetof(GoldenStruct, b);
 	out_vals[4] = (uint64_t)offsetof(GoldenStruct, c);
+	out_vals[5] = (uint64_t)sizeof(CodecAbiDescriptor);
+	out_vals[6] = (uint64_t)sizeof(CodecAbiArg);
+	out_vals[7] = (uint64_t)sizeof(CodecCBytesView);
 }
 
-int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, void* ctx) {
+CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, void* ctx) {
 	(void)ctx;
 	if (argc != 2 || !args || !out) return -1;
 	if (args[0].tag != CODEC_ABI_TAG_I32 || args[1].tag != CODEC_ABI_TAG_I32 || args[0].reserved != 0 || args[1].reserved != 0) return -1;
@@ -658,35 +712,164 @@ int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, 
 	return 0;
 }
 '
-		fp := C.fopen(&char(c_path.str), c'wb')
-		if fp == unsafe { nil } {
-			assert false
-			return
-		}
-		written := C.fwrite(c_src.str, u64(1), u64(c_src.len), fp)
-		C.fclose(fp)
-		if int(written) != c_src.len {
-			assert false
-			return
-		}
 		interop_dir := os.dir(@FILE)
 		defer {
 			unsafe {
 				interop_dir.free()
 			}
 		}
-		cmd := 'gcc -shared -fPIC -O2 -Wall -Wextra -I"${interop_dir}" "${c_path}" -o "${so_path}"'
+
+		mut tmp_dir := ''
+		mut utf8_dir := ''
+		mut c_path := ''
+		mut lib_path := ''
 		defer {
 			unsafe {
-				cmd.free()
+				tmp_dir.free()
+				utf8_dir.free()
+				c_path.free()
+				lib_path.free()
 			}
 		}
-		if unsafe { C.system(&char(cmd.str)) } != 0 {
-			assert false
-			return
+
+		$if windows {
+			tmp_root := os.temp_dir()
+			defer {
+				unsafe {
+					tmp_root.free()
+				}
+			}
+			tmp_dir = os.join_path(tmp_root, 'codec_interop_test_${os.getpid()}')
+			os.mkdir_all(tmp_dir) or {
+				errors.destroy_error_payload(err)
+				unsafe {
+					err.free()
+				}
+				assert false
+				return
+			}
+			utf8_dir = os.join_path(tmp_dir, 'codéc_テスト_abi')
+			os.mkdir_all(utf8_dir) or {
+				errors.destroy_error_payload(err)
+				unsafe {
+					err.free()
+				}
+				assert false
+				return
+			}
+			c_path = os.join_path(tmp_dir, 'plugin.c')
+			os.write_file(c_path, c_src) or {
+				errors.destroy_error_payload(err)
+				unsafe {
+					err.free()
+				}
+				assert false
+				return
+			}
+			build_dll_path := os.join_path(tmp_dir, 'plugin.dll')
+			defer {
+				unsafe {
+					build_dll_path.free()
+				}
+			}
+			mut built := try_compile_windows_dll('gcc', false, interop_dir, c_path, build_dll_path,
+				tmp_dir)
+			if !built {
+				built = try_compile_windows_dll('clang', false, interop_dir, c_path, build_dll_path,
+					tmp_dir)
+			}
+			if !built {
+				built = try_compile_windows_dll('cl', true, interop_dir, c_path, build_dll_path,
+					tmp_dir)
+			}
+			assert built, 'no C compiler found on Windows to build DLL oracle'
+			lib_path = os.join_path(utf8_dir, 'plugin.dll')
+			os.cp(build_dll_path, lib_path) or {
+				errors.destroy_error_payload(err)
+				unsafe {
+					err.free()
+				}
+				assert false
+				return
+			}
+			os.rm(build_dll_path) or {
+				errors.destroy_error_payload(err)
+				unsafe {
+					err.free()
+				}
+			}
+		} $else {
+			tmp_dir = '/tmp/codec_interop_test_${os.getpid()}'
+			if unsafe { C.mkdir(&char(tmp_dir.str), 0o700) } != 0 {
+				assert false
+				return
+			}
+			utf8_dir = '${tmp_dir}/codéc_テスト_abi'
+			if unsafe { C.mkdir(&char(utf8_dir.str), 0o700) } != 0 {
+				unsafe {
+					C.rmdir(&char(tmp_dir.str))
+				}
+				assert false
+				return
+			}
+			c_path = '${tmp_dir}/plugin.c'
+			lib_path = '${utf8_dir}/libplugin.so'
+			fp := C.fopen(&char(c_path.str), c'wb')
+			if fp == unsafe { nil } {
+				unsafe {
+					C.rmdir(&char(utf8_dir.str))
+					C.rmdir(&char(tmp_dir.str))
+				}
+				assert false
+				return
+			}
+			written := C.fwrite(c_src.str, u64(1), u64(c_src.len), fp)
+			C.fclose(fp)
+			if int(written) != c_src.len {
+				unsafe {
+					C.remove(&char(c_path.str))
+					C.rmdir(&char(utf8_dir.str))
+					C.rmdir(&char(tmp_dir.str))
+				}
+				assert false
+				return
+			}
+			cmd := 'gcc -shared -fPIC -O2 -Wall -Wextra -I"${interop_dir}" "${c_path}" -o "${lib_path}"'
+			defer {
+				unsafe {
+					cmd.free()
+				}
+			}
+			if unsafe { C.system(&char(cmd.str)) } != 0 {
+				unsafe {
+					C.remove(&char(c_path.str))
+					C.rmdir(&char(utf8_dir.str))
+					C.rmdir(&char(tmp_dir.str))
+				}
+				assert false
+				return
+			}
+		}
+		defer {
+			$if windows {
+				os.rmdir_all(tmp_dir) or {
+					errors.destroy_error_payload(err)
+					unsafe {
+						err.free()
+					}
+				}
+			} $else {
+				unsafe {
+					C.remove(&char(lib_path.str))
+					C.remove(&char(c_path.str))
+					C.rmdir(&char(utf8_dir.str))
+					C.rmdir(&char(tmp_dir.str))
+				}
+			}
 		}
 
-		expected_ok := new_abi_version(1, 1, 0, u64(0x80000000cafe1234)) or {
+		oracle_hash := u64(0x5aff2e12674f079a)
+		expected_ok := new_abi_version(1, 0, 0, oracle_hash) or {
 			errors.destroy_error_payload(err)
 			unsafe {
 				err.free()
@@ -694,10 +877,10 @@ int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, 
 			assert false
 			return
 		}
-		mut h := load_native_trusted(so_path, TrustBoundaryOptions{
+		mut h := load_native_trusted(lib_path, TrustBoundaryOptions{
 			acknowledge_untrusted_code_not_isolated: true
 			expected_abi:                            expected_ok
-			require_abi_symbol:                      'test_abi_probe'
+			require_abi_symbol:                      'codec_test_probe'
 		}) or {
 			errors.destroy_error_payload(err)
 			unsafe {
@@ -709,7 +892,7 @@ int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, 
 		assert h.is_open()
 
 		// C layout oracle check
-		oracle_sym := h.resolve_symbol('test_layout_oracle') or {
+		oracle_sym := h.resolve_symbol('codec_test_layout_oracle') or {
 			errors.destroy_error_payload(err)
 			unsafe {
 				err.free()
@@ -719,7 +902,7 @@ int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, 
 			return
 		}
 		oracle_fn := LayoutOracleFn(oracle_sym)
-		mut vals := []u64{len: 5}
+		mut vals := []u64{len: 8}
 		defer {
 			unsafe {
 				vals.free()
@@ -731,9 +914,12 @@ int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, 
 		assert vals[2] == 0
 		assert vals[3] == 8
 		assert vals[4] == 16
+		assert vals[5] == 16
+		assert vals[6] == 24
+		assert vals[7] == 16
 
 		// Real C ForeignCallFn via CallFrame
-		add_sym := h.resolve_symbol('test_c_add_i32') or {
+		add_sym := h.resolve_symbol('codec_test_add') or {
 			errors.destroy_error_payload(err)
 			unsafe {
 				err.free()
@@ -755,7 +941,7 @@ int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, 
 		defer {
 			cf.destroy()
 		}
-		cf.push(arg_i32(100)) or {
+		cf.push(arg_i32(17)) or {
 			errors.destroy_error_payload(err)
 			unsafe {
 				err.free()
@@ -764,7 +950,7 @@ int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, 
 			assert false
 			return
 		}
-		cf.push(arg_i32(-58)) or {
+		cf.push(arg_i32(25)) or {
 			errors.destroy_error_payload(err)
 			unsafe {
 				err.free()
@@ -786,7 +972,7 @@ int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, 
 		assert !h.is_open()
 
 		// High-bit hash mismatch must fail closed and close handle cleanly
-		expected_bad_hash := new_abi_version(1, 1, 0, u64(0x00000000cafe1234)) or {
+		expected_bad_hash := new_abi_version(1, 0, 0, oracle_hash ^ (u64(1) << 63)) or {
 			errors.destroy_error_payload(err)
 			unsafe {
 				err.free()
@@ -795,10 +981,10 @@ int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, 
 			return
 		}
 		mut bad_hash_err := false
-		load_native_trusted(so_path, TrustBoundaryOptions{
+		load_native_trusted(lib_path, TrustBoundaryOptions{
 			acknowledge_untrusted_code_not_isolated: true
 			expected_abi:                            expected_bad_hash
-			require_abi_symbol:                      'test_abi_probe'
+			require_abi_symbol:                      'codec_test_probe'
 		}) or {
 			assert errors.code_of(err) == err_abi_incompatible
 			errors.destroy_error_payload(err)
@@ -811,10 +997,10 @@ int32_t test_c_add_i32(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, 
 		assert bad_hash_err
 
 		// Non-zero reserved field in probe must fail closed
-		load_native_trusted(so_path, TrustBoundaryOptions{
+		load_native_trusted(lib_path, TrustBoundaryOptions{
 			acknowledge_untrusted_code_not_isolated: true
 			expected_abi:                            expected_ok
-			require_abi_symbol:                      'test_abi_probe_bad_reserved'
+			require_abi_symbol:                      'codec_test_probe_bad_reserved'
 		}) or {
 			assert errors.code_of(err) == err_abi_incompatible
 			errors.destroy_error_payload(err)

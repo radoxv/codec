@@ -2,6 +2,7 @@ module codec
 
 import base.errors
 import io
+import kernels.bits
 
 fn default_limits() Limits {
 	return Limits{
@@ -88,7 +89,7 @@ fn check_owned_writer_roundtrip(lim Limits) ! {
 }
 
 fn test_constants_and_policies() {
-	assert version == '0.1.0'
+	assert version == '0.1.1'
 	assert frame_header_bytes == 12
 	assert frame_checksum_bytes == 4
 	assert max_varint_bytes == 10
@@ -1125,4 +1126,468 @@ fn test_encode_frame_into_overlap_and_adjacent() {
 	assert consumed == written
 	assert fv.checksum_verified
 	assert fv.payload == adj_payload
+}
+
+struct StorageJrnlRecord {
+	kind        u8
+	flags       u8
+	seq         u64
+	prev_offset u64
+	payload     []u8
+}
+
+fn encode_storage_jrnl_record_into(mut dst []u8, kind u8, flags u8, seq u64, prev_offset u64, payload []u8, lim Limits) !int {
+	total := 36 + payload.len
+	if dst.len < total {
+		return errors.new_literal(err_buffer_too_small, .invalid_input, 'destination too small for storage JRNL record')
+	}
+	mut w := new_writer_into(mut dst, .little, lim)!
+	w.write_u8(`J`)!
+	w.write_u8(`R`)!
+	w.write_u8(`N`)!
+	w.write_u8(`L`)!
+	w.write_u16_le(u16(1))!
+	w.write_u8(kind)!
+	w.write_u8(flags)!
+	w.write_u64_le(seq)!
+	w.write_u64_le(prev_offset)!
+	w.write_u32_le(u32(payload.len))!
+	w.write_u32_le(u32(0))!
+	w.write_bytes(payload)!
+	w.write_u32_le(u32(0))!
+
+	hcrc := bits.crc32c(unsafe { dst[0..28] })
+	dst[28] = u8(hcrc & u32(0xff))
+	dst[29] = u8((hcrc >> 8) & u32(0xff))
+	dst[30] = u8((hcrc >> 16) & u32(0xff))
+	dst[31] = u8((hcrc >> 24) & u32(0xff))
+
+	pcrc := bits.crc32c(unsafe { dst[0..32 + payload.len] })
+	toff := 32 + payload.len
+	dst[toff] = u8(pcrc & u32(0xff))
+	dst[toff + 1] = u8((pcrc >> 8) & u32(0xff))
+	dst[toff + 2] = u8((pcrc >> 16) & u32(0xff))
+	dst[toff + 3] = u8((pcrc >> 24) & u32(0xff))
+	return total
+}
+
+fn read_storage_jrnl_record(mut r Reader) !StorageJrnlRecord {
+	saved := r.position()
+	m0 := r.read_u8() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	m1 := r.read_u8() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	m2 := r.read_u8() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	m3 := r.read_u8() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	ver := r.read_u16_le() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	kind := r.read_u8() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	flags := r.read_u8() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	seq := r.read_u64_le() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	prev_off := r.read_u64_le() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	plen := r.read_u32_le() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	hcrc := r.read_u32_le() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	if m0 != `J` || m1 != `R` || m2 != `N` || m3 != `L` || ver != u16(1) {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return errors.new_literal(err_invalid_frame, .corrupt, 'invalid storage JRNL magic or version')
+	}
+	hdr_slice := unsafe { r.data[saved..saved + 28] }
+	if bits.crc32c(hdr_slice) != hcrc {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return errors.new_literal(err_corrupt_checksum, .corrupt, 'storage JRNL header crc32c mismatch')
+	}
+	payload := r.read_bytes_view(int(plen)) or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	pcrc := r.read_u32_le() or {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return err
+	}
+	body_slice := unsafe { r.data[saved..saved + 32 + int(plen)] }
+	if bits.crc32c(body_slice) != pcrc {
+		r.seek(saved) or { errors.destroy_error(err) }
+		return errors.new_literal(err_corrupt_checksum, .corrupt, 'storage JRNL payload crc32c mismatch')
+	}
+	return StorageJrnlRecord{
+		kind:        kind
+		flags:       flags
+		seq:         seq
+		prev_offset: prev_off
+		payload:     payload
+	}
+}
+
+fn check_storage_stpg_compat(golden_stpg []u8, stpg_payload []u8, mut stpg_buf []u8, lim Limits) ! {
+	mut pw := unsafe { &Writer(vcalloc(int(sizeof(Writer)))) }
+	assert pw != unsafe { nil }
+	defer {
+		unsafe { free(pw) }
+	}
+	unsafe {
+		*pw = new_writer_into(mut stpg_buf, .little, lim)!
+	}
+	pw.write_u8(`S`)!
+	pw.write_u8(`T`)!
+	pw.write_u8(`P`)!
+	pw.write_u8(`G`)!
+	pw.write_u16_le(u16(1))!
+	pw.write_u8(u8(2))!
+	pw.write_u8(u8(1))!
+	pw.write_u64_le(u64(0x0102030405060708))!
+	pw.write_u64_le(u64(42))!
+	pw.write_u32_le(u32(4))!
+	pw.write_u32_le(u32(0))!
+	pw.write_bytes(stpg_payload)!
+	mut st := bits.crc32c_init()
+	st = bits.crc32c_update(st, unsafe { stpg_buf[0..28] })
+	st = bits.crc32c_update(st, unsafe { stpg_buf[32..36] })
+	stpg_crc := bits.crc32c_finalize(st)
+	stpg_buf[28] = u8(stpg_crc & u32(0xff))
+	stpg_buf[29] = u8((stpg_crc >> 8) & u32(0xff))
+	stpg_buf[30] = u8((stpg_crc >> 16) & u32(0xff))
+	stpg_buf[31] = u8((stpg_crc >> 24) & u32(0xff))
+	assert stpg_buf == golden_stpg
+
+	mut pr := unsafe { &Reader(vcalloc(int(sizeof(Reader)))) }
+	assert pr != unsafe { nil }
+	defer {
+		unsafe { free(pr) }
+	}
+	unsafe {
+		*pr = new_reader(golden_stpg, .little, lim)!
+	}
+	pm0 := pr.read_u8()!
+	pm1 := pr.read_u8()!
+	pm2 := pr.read_u8()!
+	pm3 := pr.read_u8()!
+	pver := pr.read_u16_le()!
+	pkind := pr.read_u8()!
+	pflags := pr.read_u8()!
+	pid := pr.read_u64_le()!
+	plsn := pr.read_u64_le()!
+	pplen := pr.read_u32_le()!
+	pcrc := pr.read_u32_le()!
+	ppay := pr.read_bytes_view(int(pplen))!
+	assert pm0 == `S` && pm1 == `T` && pm2 == `P` && pm3 == `G`
+	assert pver == u16(1) && pkind == u8(2) && pflags == u8(1)
+	assert pid == u64(0x0102030405060708) && plsn == u64(42)
+	assert pplen == u32(4) && pcrc == stpg_crc && ppay == stpg_payload
+	assert pr.is_eof()
+}
+
+fn check_storage_jrnl_compat(golden_jrnl []u8, p1 []u8, p2 []u8, p3 []u8, mut jrnl_buf []u8, mut corrupt []u8, mut corrupt_hdr []u8, lim Limits) ! {
+	n1 := encode_storage_jrnl_record_into(mut jrnl_buf, 1, 1, 1, 0, p1, lim)!
+	assert n1 == 40
+	mut jrnl_tail1 := unsafe { jrnl_buf[40..] }
+	n2 := encode_storage_jrnl_record_into(mut jrnl_tail1, 1, 1, 2, 0, p2, lim)!
+	assert n2 == 39
+	mut jrnl_tail2 := unsafe { jrnl_buf[79..] }
+	n3 := encode_storage_jrnl_record_into(mut jrnl_tail2, 2, 1, 3, 40, p3, lim)!
+	assert n3 == 41
+	assert jrnl_buf == golden_jrnl
+
+	// Clean read up to r.is_eof() == true
+	mut jr := new_reader(golden_jrnl, .little, lim)!
+	rec1 := read_storage_jrnl_record(mut jr)!
+	assert rec1.kind == 1 && rec1.flags == 1 && rec1.seq == 1 && rec1.prev_offset == 0
+		&& rec1.payload == p1
+	rec2 := read_storage_jrnl_record(mut jr)!
+	assert rec2.kind == 1 && rec2.flags == 1 && rec2.seq == 2 && rec2.prev_offset == 0
+		&& rec2.payload == p2
+	rec3 := read_storage_jrnl_record(mut jr)!
+	assert rec3.kind == 2 && rec3.flags == 1 && rec3.seq == 3 && rec3.prev_offset == 40
+		&& rec3.payload == p3
+	assert jr.is_eof()
+
+	// 3. Torn final record (truncated mid-record) -> err_unexpected_eof (30004), position unchanged
+	torn := unsafe { golden_jrnl[..114] }
+	mut tr := new_reader(torn, .little, lim)!
+	_ = read_storage_jrnl_record(mut tr)!
+	_ = read_storage_jrnl_record(mut tr)!
+	assert tr.position() == 79
+	if _ := read_storage_jrnl_record(mut tr) {
+		assert false
+	} else {
+		assert err.code() == err_unexpected_eof
+		errors.destroy_error(err)
+	}
+	assert tr.position() == 79
+
+	// 4. Corrupt interior record (tampered payload) -> err_corrupt_checksum (30010), prior record intact
+	corrupt[40 + 32] ^= u8(0x01)
+	mut cr := new_reader(corrupt, .little, lim)!
+	crec1 := read_storage_jrnl_record(mut cr)!
+	assert crec1.seq == 1 && crec1.payload == p1
+	assert cr.position() == 40
+	if _ := read_storage_jrnl_record(mut cr) {
+		assert false
+	} else {
+		assert err.code() == err_corrupt_checksum
+		errors.destroy_error(err)
+	}
+	assert cr.position() == 40
+
+	// Corrupt interior record header -> err_corrupt_checksum (30010), position unchanged
+	corrupt_hdr[40 + 8] ^= u8(0x01)
+	mut chr := new_reader(corrupt_hdr, .little, lim)!
+	_ = read_storage_jrnl_record(mut chr)!
+	assert chr.position() == 40
+	if _ := read_storage_jrnl_record(mut chr) {
+		assert false
+	} else {
+		assert err.code() == err_corrupt_checksum
+		errors.destroy_error(err)
+	}
+	assert chr.position() == 40
+}
+
+fn test_storage_v010_binary_compat() {
+	lim := default_limits()
+
+	// 1. Frozen radoxv/storage v0.1.0 STPG page header (32B) + 4B payload ("data") = 36B
+	golden_stpg := [
+		u8(0x53),
+		0x54,
+		0x50,
+		0x47,
+		0x01,
+		0x00,
+		0x02,
+		0x01,
+		0x08,
+		0x07,
+		0x06,
+		0x05,
+		0x04,
+		0x03,
+		0x02,
+		0x01,
+		0x2a,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x04,
+		0x00,
+		0x00,
+		0x00,
+		0x86,
+		0xdd,
+		0x31,
+		0xcf,
+		0x64,
+		0x61,
+		0x74,
+		0x61,
+	]
+	defer {
+		unsafe { golden_stpg.free() }
+	}
+	stpg_payload := [u8(`d`), `a`, `t`, `a`]
+	defer {
+		unsafe { stpg_payload.free() }
+	}
+	mut stpg_buf := []u8{len: 36}
+	defer {
+		unsafe { stpg_buf.free() }
+	}
+	check_storage_stpg_compat(golden_stpg, stpg_payload, mut stpg_buf, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+
+	// 2. Frozen radoxv/storage v0.1.0 JRNL 3-record sequence (40 + 39 + 41 = 120B)
+	golden_jrnl := [
+		// Record 1 (40B): kind=1, flags=1, seq=1, prev_offset=0, payload="ev01"
+		u8(0x4a),
+		0x52,
+		0x4e,
+		0x4c,
+		0x01,
+		0x00,
+		0x01,
+		0x01,
+		0x01,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x04,
+		0x00,
+		0x00,
+		0x00,
+		0xa0,
+		0xeb,
+		0x1b,
+		0x2e,
+		0x65,
+		0x76,
+		0x30,
+		0x31,
+		0xcc,
+		0x4a,
+		0x38,
+		0x53,
+		// Record 2 (39B): kind=1, flags=1, seq=2, prev_offset=0, payload="ev2"
+		0x4a,
+		0x52,
+		0x4e,
+		0x4c,
+		0x01,
+		0x00,
+		0x01,
+		0x01,
+		0x02,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x03,
+		0x00,
+		0x00,
+		0x00,
+		0xad,
+		0x4b,
+		0xdf,
+		0x6e,
+		0x65,
+		0x76,
+		0x32,
+		0x37,
+		0x9b,
+		0xce,
+		0xa1,
+		// Record 3 (41B): kind=2, flags=1, seq=3, prev_offset=40, payload="ev003"
+		0x4a,
+		0x52,
+		0x4e,
+		0x4c,
+		0x01,
+		0x00,
+		0x02,
+		0x01,
+		0x03,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x28,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x00,
+		0x05,
+		0x00,
+		0x00,
+		0x00,
+		0xe9,
+		0xfa,
+		0xd6,
+		0xc5,
+		0x65,
+		0x76,
+		0x30,
+		0x30,
+		0x33,
+		0x3d,
+		0xa0,
+		0xf1,
+		0xec,
+	]
+	defer {
+		unsafe { golden_jrnl.free() }
+	}
+	p1 := [u8(`e`), `v`, `0`, `1`]
+	defer {
+		unsafe { p1.free() }
+	}
+	p2 := [u8(`e`), `v`, `2`]
+	defer {
+		unsafe { p2.free() }
+	}
+	p3 := [u8(`e`), `v`, `0`, `0`, `3`]
+	defer {
+		unsafe { p3.free() }
+	}
+	mut jrnl_buf := []u8{len: 120}
+	defer {
+		unsafe { jrnl_buf.free() }
+	}
+	mut corrupt := golden_jrnl.clone()
+	defer {
+		unsafe { corrupt.free() }
+	}
+	mut corrupt_hdr := golden_jrnl.clone()
+	defer {
+		unsafe { corrupt_hdr.free() }
+	}
+	check_storage_jrnl_compat(golden_jrnl, p1, p2, p3, mut jrnl_buf, mut corrupt, mut corrupt_hdr,
+		lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
 }

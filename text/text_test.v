@@ -864,3 +864,104 @@ fn test_ucd16_grapheme_regressions_and_decomp_bound() {
 		}
 	}
 }
+
+fn assert_norm_eq(input string, form NormalizationForm, expected string, lim TextLimits) {
+	tv := view(input) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	mut out := normalize(tv, form, lim) or {
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
+		assert false
+		return
+	}
+	defer {
+		out.destroy()
+	}
+	assert out.as_str() == expected
+}
+
+fn assert_ucd16_norm_case(c1 string, c2 string, c3 string, c4 string, c5 string, lim TextLimits) {
+	// NFC: c2 == toNFC(c1..c3) and c4 == toNFC(c4..c5)
+	assert_norm_eq(c1, .nfc, c2, lim)
+	assert_norm_eq(c2, .nfc, c2, lim)
+	assert_norm_eq(c3, .nfc, c2, lim)
+	assert_norm_eq(c4, .nfc, c4, lim)
+	assert_norm_eq(c5, .nfc, c4, lim)
+	// NFD: c3 == toNFD(c1..c3) and c5 == toNFD(c4..c5)
+	assert_norm_eq(c1, .nfd, c3, lim)
+	assert_norm_eq(c2, .nfd, c3, lim)
+	assert_norm_eq(c3, .nfd, c3, lim)
+	assert_norm_eq(c4, .nfd, c5, lim)
+	assert_norm_eq(c5, .nfd, c5, lim)
+	// NFKC: c4 == toNFKC(c1..c5)
+	assert_norm_eq(c1, .nfkc, c4, lim)
+	assert_norm_eq(c2, .nfkc, c4, lim)
+	assert_norm_eq(c3, .nfkc, c4, lim)
+	assert_norm_eq(c4, .nfkc, c4, lim)
+	assert_norm_eq(c5, .nfkc, c4, lim)
+	// NFKD: c5 == toNFKD(c1..c5)
+	assert_norm_eq(c1, .nfkd, c5, lim)
+	assert_norm_eq(c2, .nfkd, c5, lim)
+	assert_norm_eq(c3, .nfkd, c5, lim)
+	assert_norm_eq(c4, .nfkd, c5, lim)
+	assert_norm_eq(c5, .nfkd, c5, lim)
+}
+
+fn test_ucd16_normalization_conformance_regressions() {
+	lim := TextLimits{
+		max_output_bytes:  4096
+		max_combining_run: 64
+	}
+
+	// Pinned vectors from Unicode 16.0.0 NormalizationTest.txt (all 20 UAX #15 invariants per vector):
+	// 1. Multi-CCC reordering & composition with combining marks: U+1E0A U+031B U+0323
+	assert_ucd16_norm_case('\u1E0A\u031B\u0323', '\u1E0C\u031B\u0307', '\u0044\u031B\u0323\u0307',
+		'\u1E0C\u031B\u0307', '\u0044\u031B\u0323\u0307', lim)
+
+	// 2. Hebrew multi-CCC canonical reordering (Part0)
+	assert_ucd16_norm_case('\u05B8\u05B9\u05B1\u0591\u05C3\u05B0\u05AC\u059F', '\u05B1\u05B8\u05B9\u0591\u05C3\u05B0\u05AC\u059F',
+		'\u05B1\u05B8\u05B9\u0591\u05C3\u05B0\u05AC\u059F', '\u05B1\u05B8\u05B9\u0591\u05C3\u05B0\u05AC\u059F',
+		'\u05B1\u05B8\u05B9\u0591\u05C3\u05B0\u05AC\u059F', lim)
+
+	// 3. Hangul L + LV + T composition & decomposition: U+1100 U+AC00 U+11A8
+	assert_ucd16_norm_case('\u1100\uAC00\u11A8', '\u1100\uAC01', '\u1100\u1100\u1161\u11A8',
+		'\u1100\uAC01', '\u1100\u1100\u1161\u11A8', lim)
+
+	// 4. Composition exclusions & singletons: U+0958, U+212B, U+2ADC
+	assert_ucd16_norm_case('\u0958', '\u0915\u093C', '\u0915\u093C', '\u0915\u093C', '\u0915\u093C',
+		lim)
+	assert_ucd16_norm_case('\u212B', '\u00C5', '\u0041\u030A', '\u00C5', '\u0041\u030A',
+		lim)
+	assert_ucd16_norm_case('\u2ADC', '\u2ADD\u0338', '\u2ADD\u0338', '\u2ADD\u0338', '\u2ADD\u0338',
+		lim)
+
+	// 5. Non-starter decompositions: U+0344, U+0F73
+	assert_ucd16_norm_case('\u0344', '\u0308\u0301', '\u0308\u0301', '\u0308\u0301', '\u0308\u0301',
+		lim)
+	assert_ucd16_norm_case('\u0F73', '\u0F71\u0F72', '\u0F71\u0F72', '\u0F71\u0F72', '\u0F71\u0F72',
+		lim)
+
+	// 6. Compatibility chains & non-BMP: U+FDFA, U+1D15E, U+01C4 U+0323
+	fdfa_compat := '\u0635\u0644\u0649\u0020\u0627\u0644\u0644\u0647\u0020\u0639\u0644\u064A\u0647\u0020\u0648\u0633\u0644\u0645'
+	assert_ucd16_norm_case('\uFDFA', '\uFDFA', '\uFDFA', fdfa_compat, fdfa_compat, lim)
+	assert_ucd16_norm_case('\U0001D15E', '\U0001D157\U0001D165', '\U0001D157\U0001D165',
+		'\U0001D157\U0001D165', '\U0001D157\U0001D165', lim)
+	assert_ucd16_norm_case('\u01C4\u0323', '\u01C4\u0323', '\u01C4\u0323', '\u0044\u1E92\u030C',
+		'\u0044\u005A\u0323\u030C', lim)
+
+	// 7. UCD 16.0.0 Part 5 chained primary composites (Tulu-Tigalari)
+	assert_ucd16_norm_case('\U0001138B\U000113C5\U000113C2', '\U0001138E\U000113C5',
+		'\U0001138B\U000113C2\U000113C2\U000113C2', '\U0001138E\U000113C5', '\U0001138B\U000113C2\U000113C2\U000113C2',
+		lim)
+
+	// 8. Blocked composition: base + CCC 230 + CCC 230 stays uncomposed
+	assert_norm_eq('\u0065\u030A\u0301', .nfc, '\u0065\u030A\u0301', lim)
+}
