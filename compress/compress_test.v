@@ -51,30 +51,21 @@ fn test_policy_and_limits_validation() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	if mut ob := encode(raw, .zlib, .unset, lim) {
 		ob.destroy()
 		assert false
 	} else {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	if mut ob := decode(raw, .unset, lim) {
 		ob.destroy()
 		assert false
 	} else {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	zero_lim := Limits{}
@@ -82,10 +73,7 @@ fn test_policy_and_limits_validation() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_limits
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	bad_mem := Limits{
 		max_input_bytes:       1024
@@ -99,10 +87,7 @@ fn test_policy_and_limits_validation() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_limits
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	bad_dict := Limits{
 		max_input_bytes:       1024
@@ -116,10 +101,7 @@ fn test_policy_and_limits_validation() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_limits
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -134,10 +116,7 @@ fn test_golden_zlib_and_gzip_vectors() {
 		unsafe { zlib_vec.free() }
 	}
 	mut z_out := decode(zlib_vec, .zlib, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -151,10 +130,7 @@ fn test_golden_zlib_and_gzip_vectors() {
 		unsafe { gzip_vec.free() }
 	}
 	mut g_out := decode(gzip_vec, .gzip, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -169,10 +145,7 @@ fn test_golden_zlib_and_gzip_vectors() {
 		unsafe { dyn_zlib.free() }
 	}
 	mut dyn_out := decode(dyn_zlib, .zlib, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -196,10 +169,7 @@ fn test_golden_zlib_and_gzip_vectors() {
 		assert false
 	} else {
 		assert err.code() == err_corrupt_checksum
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	// Trailing garbage rejected
@@ -216,10 +186,7 @@ fn test_golden_zlib_and_gzip_vectors() {
 		assert false
 	} else {
 		assert err.code() == err_corrupt_stream
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -238,19 +205,13 @@ fn test_roundtrip_all_five_formats() {
 	for algo in algos {
 		for lvl in levels {
 			mut enc := encode(payload, algo, lvl, lim) or {
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
 			mut dec := decode(enc.bytes(), algo, lim) or {
 				enc.destroy()
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
@@ -264,19 +225,13 @@ fn test_roundtrip_all_five_formats() {
 	empty := []u8{}
 	for algo in algos {
 		mut enc := encode(empty, algo, .fast, lim) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		mut dec := decode(enc.bytes(), algo, lim) or {
 			enc.destroy()
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -297,10 +252,7 @@ fn test_encode_decode_into() {
 		unsafe { dst.free() }
 	}
 	n := encode_into(mut dst, src, .lz4_frame, .fast, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -310,10 +262,7 @@ fn test_encode_decode_into() {
 		unsafe { out.free() }
 	}
 	dn := decode_into(mut out, dst[0..n], .lz4_frame, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -329,10 +278,7 @@ fn test_encode_decode_into() {
 		assert false
 	} else {
 		assert err.code() == err_buffer_too_small
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	assert tiny[0] == 0xaa && tiny[1] == 0xbb
 }
@@ -347,38 +293,26 @@ fn test_streaming_compressor_and_decoder_1byte_and_truncation() {
 	algos := [Algorithm.deflate, .zlib, .gzip, .lz4_frame, .snappy_frame]!
 	for algo in algos {
 		mut comp := new_compressor(algo, .fast, lim) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		half := src.len / 2
 		comp.write(src[0..half]) or {
 			comp.destroy()
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		comp.write(src[half..]) or {
 			comp.destroy()
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		mut encoded := comp.finish() or {
 			comp.destroy()
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -386,10 +320,7 @@ fn test_streaming_compressor_and_decoder_1byte_and_truncation() {
 
 		mut dec := new_decoder(algo, lim) or {
 			encoded.destroy()
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -405,10 +336,7 @@ fn test_streaming_compressor_and_decoder_1byte_and_truncation() {
 				unsafe { collected.free() }
 				dec.destroy()
 				encoded.destroy()
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
@@ -419,10 +347,7 @@ fn test_streaming_compressor_and_decoder_1byte_and_truncation() {
 					unsafe { collected.free() }
 					dec.destroy()
 					encoded.destroy()
-					errors.destroy_error_payload(err)
-					unsafe {
-						err.free()
-					}
+					errors.destroy_error(err)
 					assert false
 					return
 				}
@@ -441,10 +366,7 @@ fn test_streaming_compressor_and_decoder_1byte_and_truncation() {
 			unsafe { collected.free() }
 			dec.destroy()
 			encoded.destroy()
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -475,10 +397,7 @@ fn test_streaming_compressor_and_decoder_1byte_and_truncation() {
 		} else {
 			unsafe { dummy.free() }
 			assert err.code() == err_stream_finished
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 		}
 
 		unsafe { scratch.free() }
@@ -489,20 +408,14 @@ fn test_streaming_compressor_and_decoder_1byte_and_truncation() {
 		if enc_bytes.len > 2 {
 			mut trunc_dec := new_decoder(algo, lim) or {
 				encoded.destroy()
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
 			trunc_dec.feed(enc_bytes[0..enc_bytes.len - 2]) or {
 				trunc_dec.destroy()
 				encoded.destroy()
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
@@ -513,10 +426,7 @@ fn test_streaming_compressor_and_decoder_1byte_and_truncation() {
 			} else {
 				assert err.code() == err_unexpected_eof
 				assert trunc_dec.state() == .failed
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 			}
 			trunc_dec.destroy()
 		}
@@ -534,10 +444,7 @@ fn test_decompression_bomb_limits() {
 	algos := [Algorithm.deflate, .zlib, .gzip, .lz4_frame, .snappy_frame]!
 	for algo in algos {
 		mut comp := encode(big, algo, .fast, wide_lim) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -555,10 +462,7 @@ fn test_decompression_bomb_limits() {
 			assert false
 		} else {
 			assert err.code() == err_output_too_large
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 		}
 
 		ratio_lim := Limits{
@@ -575,10 +479,7 @@ fn test_decompression_bomb_limits() {
 			assert false
 		} else {
 			assert err.code() == err_ratio_exceeded
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 		}
 		comp.destroy()
 	}
@@ -591,10 +492,7 @@ fn test_decode_with_budget_live_retention() {
 		unsafe { payload.free() }
 	}
 	mut enc := encode(payload, .lz4_frame, .fast, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -609,10 +507,7 @@ fn test_decode_with_budget_live_retention() {
 		}
 		max_active_leases: 8
 	}) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -621,10 +516,7 @@ fn test_decode_with_budget_live_retention() {
 	}
 
 	mut first := decode_with_budget(enc.bytes(), .lz4_frame, lim, mut budget) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -637,10 +529,7 @@ fn test_decode_with_budget_live_retention() {
 		assert false
 	} else {
 		assert err.code() == err_memory_limit_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	assert budget.used() == 256
 
@@ -652,10 +541,7 @@ fn test_decode_with_budget_live_retention() {
 fn dict_concurrent_worker(dict &Dictionary, comp []u8, expected []u8, lim Limits) int {
 	for _ in 0 .. 16 {
 		mut dec := decode_with_dictionary(comp, dict, lim) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			return 1
 		}
 		ok := bytes.equal_bytes(dec.bytes(), expected)
@@ -683,10 +569,7 @@ fn make_test_dict(lim Limits) Dictionary {
 		unsafe { samples.free() }
 	}
 	return train_dictionary(samples, 512, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return Dictionary{}
 	}
@@ -712,10 +595,7 @@ fn test_dictionary_roundtrip_mismatch_and_concurrent_decode() {
 	assert dict_ptr.len() > 0
 
 	mut ser := dict_ptr.serialize() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -723,10 +603,7 @@ fn test_dictionary_roundtrip_mismatch_and_concurrent_decode() {
 		ser.destroy()
 	}
 	mut parsed := parse_dictionary(ser.bytes(), lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -737,10 +614,7 @@ fn test_dictionary_roundtrip_mismatch_and_concurrent_decode() {
 	assert bytes.equal_bytes(parsed.bytes(), dict_ptr.bytes())
 
 	mut enc := encode_with_dictionary(s1, dict_ptr, .fast, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -748,10 +622,7 @@ fn test_dictionary_roundtrip_mismatch_and_concurrent_decode() {
 		enc.destroy()
 	}
 	mut dec := decode_with_dictionary(enc.bytes(), &parsed, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -768,10 +639,7 @@ fn test_dictionary_roundtrip_mismatch_and_concurrent_decode() {
 		unsafe { other_samples.free() }
 	}
 	mut other_dict := train_dictionary(other_samples, 128, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -783,10 +651,7 @@ fn test_dictionary_roundtrip_mismatch_and_concurrent_decode() {
 		assert false
 	} else {
 		assert err.code() == err_dictionary_mismatch
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -806,10 +671,7 @@ fn test_dictionary_concurrent_decode() {
 		unsafe { free(dict_ptr) }
 	}
 	mut enc := encode_with_dictionary(s1, dict_ptr, .fast, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -846,10 +708,7 @@ fn test_trailing_bytes_rejected_all_formats() {
 	algos := [Algorithm.deflate, .zlib, .gzip, .lz4_frame, .snappy_frame]!
 	for algo in algos {
 		mut enc := encode(payload, algo, .fast, lim) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -857,10 +716,7 @@ fn test_trailing_bytes_rejected_all_formats() {
 		mut with_trailing := []u8{cap: enc_bytes.len + 4}
 		append_slice(mut with_trailing, enc_bytes) or {
 			enc.destroy()
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -880,10 +736,7 @@ fn test_trailing_bytes_rejected_all_formats() {
 			assert false
 		} else {
 			assert err.code() == err_corrupt_stream
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 		}
 		unsafe { with_trailing.free() }
 		enc.destroy()
@@ -897,10 +750,7 @@ fn test_dictionary_parse_rejections() {
 		dict.destroy()
 	}
 	mut ser := dict.serialize() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -917,10 +767,7 @@ fn test_dictionary_parse_rejections() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_dictionary
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	unsafe { bad_magic.free() }
 
@@ -932,10 +779,7 @@ fn test_dictionary_parse_rejections() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_dictionary
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	unsafe { bad_ver.free() }
 
@@ -947,10 +791,7 @@ fn test_dictionary_parse_rejections() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_dictionary
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	unsafe { bad_res.free() }
 
@@ -960,10 +801,7 @@ fn test_dictionary_parse_rejections() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_dictionary
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	// 5. Trailing bytes
@@ -975,10 +813,7 @@ fn test_dictionary_parse_rejections() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_dictionary
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	unsafe { trailing.free() }
 
@@ -990,10 +825,7 @@ fn test_dictionary_parse_rejections() {
 		assert false
 	} else {
 		assert err.code() == err_corrupt_checksum
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	unsafe { bad_crc.free() }
 
@@ -1010,10 +842,7 @@ fn test_dictionary_parse_rejections() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_dictionary
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	unsafe { bad_id.free() }
 }
@@ -1025,10 +854,7 @@ fn test_decoder_failed_state_and_counters() {
 		unsafe { payload.free() }
 	}
 	mut enc := encode(payload, .zlib, .fast, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1042,10 +868,7 @@ fn test_decoder_failed_state_and_counters() {
 	corrupt[corrupt.len - 1] ^= 0xff
 
 	mut dec := new_decoder(.zlib, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1053,10 +876,7 @@ fn test_decoder_failed_state_and_counters() {
 		dec.destroy()
 	}
 	fed := dec.feed(corrupt) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1068,10 +888,7 @@ fn test_decoder_failed_state_and_counters() {
 		assert false
 	} else {
 		assert err.code() == err_corrupt_checksum
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	assert dec.state() == .failed
 	assert !dec.is_finished()
@@ -1086,10 +903,7 @@ fn test_decoder_failed_state_and_counters() {
 		assert false
 	} else {
 		assert err.code() == err_stream_finished
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	dummy := [u8(0x01)]
 	defer {
@@ -1099,18 +913,12 @@ fn test_decoder_failed_state_and_counters() {
 		assert false
 	} else {
 		assert err.code() == err_stream_finished
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	// Snappy incremental chunk failure after valid first chunk
 	mut s_enc := encode(payload, .snappy_frame, .fast, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1118,10 +926,7 @@ fn test_decoder_failed_state_and_counters() {
 		s_enc.destroy()
 	}
 	mut s_dec := new_decoder(.snappy_frame, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1130,20 +935,14 @@ fn test_decoder_failed_state_and_counters() {
 	}
 	// Feed valid stream, then verify bytes_in/bytes_out and finish
 	s_dec.feed(s_enc.bytes()) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	assert s_dec.bytes_in() == u64(s_enc.len())
 	assert s_dec.bytes_out() == u64(payload.len)
 	s_dec.finish() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1157,10 +956,7 @@ fn test_decode_with_budget_non_pow2_and_exact_limit() {
 		unsafe { payload.free() }
 	}
 	mut enc := encode(payload, .lz4_frame, .fast, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1176,10 +972,7 @@ fn test_decode_with_budget_non_pow2_and_exact_limit() {
 		}
 		max_active_leases: 8
 	}) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1187,10 +980,7 @@ fn test_decode_with_budget_non_pow2_and_exact_limit() {
 		budget.destroy()
 	}
 	mut prior_lease := budget.acquire(100) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1200,10 +990,7 @@ fn test_decode_with_budget_non_pow2_and_exact_limit() {
 	assert budget.used() == 100
 
 	mut ob := decode_with_budget(enc.bytes(), .lz4_frame, lim, mut budget) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1219,10 +1006,7 @@ fn test_decode_with_budget_non_pow2_and_exact_limit() {
 		assert false
 	} else {
 		assert err.code() == err_memory_limit_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	assert budget.used() == 100 + ob.budget_bytes()
 
@@ -1245,10 +1029,7 @@ fn test_decode_with_budget_non_pow2_and_exact_limit() {
 		}
 		max_active_leases: 4
 	}) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1256,10 +1037,7 @@ fn test_decode_with_budget_non_pow2_and_exact_limit() {
 		exact_budget.destroy()
 	}
 	mut exact_ob := decode_with_budget(enc.bytes(), .lz4_frame, exact_lim, mut exact_budget) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1294,10 +1072,7 @@ fn test_deflate_incomplete_huffman_rejected() {
 		assert false
 	} else {
 		assert err.code() == err_corrupt_stream
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -1323,10 +1098,7 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		unsafe { payload.free() }
 	}
 	mut enc := encode(payload, .snappy_frame, .fast, gen_lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1353,18 +1125,12 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		assert false
 	} else {
 		assert err.code() == err_output_too_large
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	// Drain after chunk 1, then feed chunk 2 -> must still fail with err_output_too_large
 	mut dec_drain := new_decoder(.snappy_frame, out_lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1372,10 +1138,7 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		dec_drain.destroy()
 	}
 	dec_drain.feed(enc_bytes[0..chunk1_end]) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1384,10 +1147,7 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		unsafe { drained1.free() }
 	}
 	drain_decoder_all(mut dec_drain, mut drained1) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1396,19 +1156,13 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		assert false
 	} else {
 		assert err.code() == err_output_too_large
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	assert dec_drain.state() == .failed
 
 	// Drain only at the end -> must fail with err_output_too_large
 	mut dec_delay := new_decoder(.snappy_frame, out_lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1419,10 +1173,7 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		assert false
 	} else {
 		assert err.code() == err_output_too_large
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	assert dec_delay.state() == .failed
 
@@ -1441,17 +1192,11 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		assert false
 	} else {
 		assert err.code() == err_ratio_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	mut r_drain := new_decoder(.snappy_frame, ratio_lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1459,10 +1204,7 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		r_drain.destroy()
 	}
 	r_drain.feed(enc_bytes[0..chunk1_end]) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1471,10 +1213,7 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		unsafe { drained2.free() }
 	}
 	drain_decoder_all(mut r_drain, mut drained2) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1483,18 +1222,12 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		assert false
 	} else {
 		assert err.code() == err_ratio_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	assert r_drain.state() == .failed
 
 	mut r_delay := new_decoder(.snappy_frame, ratio_lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1505,10 +1238,7 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		assert false
 	} else {
 		assert err.code() == err_ratio_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	assert r_delay.state() == .failed
 
@@ -1522,10 +1252,7 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		max_dictionary_bytes:  4096
 	}
 	mut ok_one := decode(enc_bytes, .snappy_frame, ok_lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1535,10 +1262,7 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 	assert bytes.equal_bytes(ok_one.bytes(), payload)
 
 	mut ok_drain := new_decoder(.snappy_frame, ok_lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1546,10 +1270,7 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		ok_drain.destroy()
 	}
 	ok_drain.feed(enc_bytes[0..chunk1_end]) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1558,44 +1279,29 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		unsafe { ok_out1.free() }
 	}
 	drain_decoder_all(mut ok_drain, mut ok_out1) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	ok_drain.feed(enc_bytes[chunk1_end..]) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	ok_drain.finish() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	drain_decoder_all(mut ok_drain, mut ok_out1) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	assert bytes.equal_bytes(ok_out1, payload)
 
 	mut ok_delay := new_decoder(.snappy_frame, ok_lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1603,18 +1309,12 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		ok_delay.destroy()
 	}
 	ok_delay.feed(enc_bytes) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	ok_delay.finish() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1623,10 +1323,7 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 		unsafe { ok_out2.free() }
 	}
 	drain_decoder_all(mut ok_delay, mut ok_out2) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}

@@ -411,10 +411,7 @@ pub fn (mut e Encoder) write_key(k string) ! {
 	}
 	k_bytes := if k != '' { unsafe { k.str.vbytes(k.len) } } else { []u8{} }
 	bytes.validate_utf8(k_bytes) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return errors.new_literal(err_invalid_utf8, .invalid_input, 'invalid utf-8 in key')
 	}
 	has_comma := e.state == .obj_comma_or_end
@@ -450,10 +447,7 @@ pub fn (mut e Encoder) write_string(s string) ! {
 	}
 	s_bytes := if s != '' { unsafe { s.str.vbytes(s.len) } } else { []u8{} }
 	bytes.validate_utf8(s_bytes) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		return errors.new_literal(err_invalid_utf8, .invalid_input, 'invalid utf-8 in string')
 	}
 	has_comma := e.state == .arr_comma_or_end

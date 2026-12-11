@@ -176,10 +176,7 @@ fn build_all_kinds_schema_ptr() !&schema.Schema {
 
 fn test_law_wire_roundtrip_all_kinds_protobuf_and_cbor() {
 	mut s := build_all_kinds_schema_ptr() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -187,10 +184,7 @@ fn test_law_wire_roundtrip_all_kinds_protobuf_and_cbor() {
 		free_law_schema_ptr(mut s)
 	}
 	mut pb := law_compile_ptr(s, .protobuf_wire) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -198,10 +192,7 @@ fn test_law_wire_roundtrip_all_kinds_protobuf_and_cbor() {
 		free_law_compiled_ptr(mut pb)
 	}
 	mut cb := law_compile_ptr(s, .cbor_rfc8949) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -210,10 +201,7 @@ fn test_law_wire_roundtrip_all_kinds_protobuf_and_cbor() {
 	}
 
 	mut rec := law_record_ptr(s) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -249,123 +237,78 @@ fn test_law_wire_roundtrip_all_kinds_protobuf_and_cbor() {
 		txt_val := if iter == 0 { '' } else { 'law-utf8-ok' }
 
 		rec.set_bool(1, b_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_i64(2, s8_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_i64(3, s16_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_i64(4, s32_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_i64(5, s64_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_u64(6, u8_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_u64(7, u16_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_u64(8, u32_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_u64(9, u64_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_f64(10, f32_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_f64(11, f64_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_bytes(12, raw_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		rec.set_string(13, txt_val) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 
 		pb_bytes := encode_record(pb, rec) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		mut pb_dec := law_decode_ptr(pb, pb_bytes) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			unsafe { pb_bytes.free() }
 			assert false
 			return
@@ -387,18 +330,12 @@ fn test_law_wire_roundtrip_all_kinds_protobuf_and_cbor() {
 		unsafe { pb_bytes.free() }
 
 		cb_bytes := encode_record(cb, rec) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		mut cb_dec := law_decode_ptr(cb, cb_bytes) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			unsafe { cb_bytes.free() }
 			assert false
 			return
@@ -463,10 +400,7 @@ fn test_law_canonical_idempotence_and_unknown_preservation_cbor() {
 		unsafe { specs_v1.free() }
 	}
 	mut s2 := law_schema_ptr('UnkCbor', schema.SchemaVersion{ major: 2 }, specs_v2) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -474,10 +408,7 @@ fn test_law_canonical_idempotence_and_unknown_preservation_cbor() {
 		free_law_schema_ptr(mut s2)
 	}
 	mut s1 := law_schema_ptr('UnkCbor', schema.SchemaVersion{ major: 1 }, specs_v1) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -485,10 +416,7 @@ fn test_law_canonical_idempotence_and_unknown_preservation_cbor() {
 		free_law_schema_ptr(mut s1)
 	}
 	mut enc2 := law_compile_ptr(s2, .cbor_rfc8949) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -499,8 +427,7 @@ fn test_law_canonical_idempotence_and_unknown_preservation_cbor() {
 	assert dec1_pres != unsafe { nil }
 	unsafe {
 		*dec1_pres = compile(s1, .cbor_rfc8949, .canonical, .preserve, law_codec_limits()) or {
-			errors.destroy_error_payload(err)
-			err.free()
+			errors.destroy_error(err)
 			free(dec1_pres)
 			assert false
 			return
@@ -511,10 +438,7 @@ fn test_law_canonical_idempotence_and_unknown_preservation_cbor() {
 	}
 
 	mut r2 := law_record_ptr(s2) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -522,34 +446,22 @@ fn test_law_canonical_idempotence_and_unknown_preservation_cbor() {
 		free_law_record_ptr(mut r2)
 	}
 	r2.set_u64(1, 11) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	r2.set_string(5, 'mid') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	r2.set_f64(9, 1.5) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	wire2 := encode_record(enc2, r2) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -558,10 +470,7 @@ fn test_law_canonical_idempotence_and_unknown_preservation_cbor() {
 	}
 
 	mut r1 := law_decode_ptr(dec1_pres, wire2) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -570,10 +479,7 @@ fn test_law_canonical_idempotence_and_unknown_preservation_cbor() {
 	}
 	assert r1.unknown_count() == 1
 	re_wire := encode_record(dec1_pres, r1) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -629,10 +535,7 @@ fn test_law_migration_conservation_and_lossy_honesty() {
 		unsafe { specs_b.free() }
 	}
 	mut sa := law_schema_ptr('Cons', schema.SchemaVersion{ major: 1 }, specs_a) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -640,10 +543,7 @@ fn test_law_migration_conservation_and_lossy_honesty() {
 		free_law_schema_ptr(mut sa)
 	}
 	mut sb := law_schema_ptr('Cons', schema.SchemaVersion{ major: 2 }, specs_b) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -654,8 +554,7 @@ fn test_law_migration_conservation_and_lossy_honesty() {
 	assert m != unsafe { nil }
 	unsafe {
 		*m = plan_migration(sa, sb, .forbid_lossy, .allow_widening) or {
-			errors.destroy_error_payload(err)
-			err.free()
+			errors.destroy_error(err)
 			free(m)
 			assert false
 			return
@@ -665,10 +564,7 @@ fn test_law_migration_conservation_and_lossy_honesty() {
 	assert m.dropped_field_ids().len == 0
 
 	mut ra := law_record_ptr(sa) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		m.destroy()
 		unsafe { free(m) }
 		assert false
@@ -678,20 +574,14 @@ fn test_law_migration_conservation_and_lossy_honesty() {
 		free_law_record_ptr(mut ra)
 	}
 	ra.set_u64(1, 512) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		m.destroy()
 		unsafe { free(m) }
 		assert false
 		return
 	}
 	ra.set_string(2, 'kept') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		m.destroy()
 		unsafe { free(m) }
 		assert false
@@ -701,8 +591,7 @@ fn test_law_migration_conservation_and_lossy_honesty() {
 	assert rb != unsafe { nil }
 	unsafe {
 		*rb = m.apply(ra) or {
-			errors.destroy_error_payload(err)
-			err.free()
+			errors.destroy_error(err)
 			free(rb)
 			m.destroy()
 			free(m)

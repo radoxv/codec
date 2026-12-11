@@ -29,114 +29,72 @@ fn laws_limits() JsonLimits {
 
 fn encode_roundtrip_sample(a_val i64, b_val bool, c_val f64, mut buf []u8, lim JsonLimits) int {
 	mut enc := new_encoder_into(mut buf, lim, .minimal) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.begin_object() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.write_key('a') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.write_i64(a_val) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.write_key('b') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.write_bool(b_val) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.write_key('c') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.write_f64(c_val) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.write_key('s') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.write_string('line1\n"q"\t😀') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.write_key('n') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.write_null() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.end_object() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
 	enc.finish() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return 0
 	}
@@ -149,10 +107,7 @@ fn check_bool_field(root JsonView, key string, expected bool) {
 		return
 	}
 	b := v.as_bool() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -161,19 +116,13 @@ fn check_bool_field(root JsonView, key string, expected bool) {
 
 fn verify_roundtrip_sample(encoded []u8, a_val i64, b_val bool, c_val f64, lim JsonLimits) {
 	mut doc := parse(encoded, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	root := doc.root() or {
 		doc.destroy()
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -184,10 +133,7 @@ fn verify_roundtrip_sample(encoded []u8, a_val i64, b_val bool, c_val f64, lim J
 	}
 	got_a := a_view.as_i64() or {
 		doc.destroy()
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -200,10 +146,7 @@ fn verify_roundtrip_sample(encoded []u8, a_val i64, b_val bool, c_val f64, lim J
 	}
 	got_c := c_view.as_f64() or {
 		doc.destroy()
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -215,10 +158,7 @@ fn verify_roundtrip_sample(encoded []u8, a_val i64, b_val bool, c_val f64, lim J
 	}
 	got_s := s_view.as_string() or {
 		doc.destroy()
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -268,10 +208,7 @@ fn test_law_canonical_determinism_and_idempotence() {
 		}
 	}
 	mut d1 := parse(p1, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -279,10 +216,7 @@ fn test_law_canonical_determinism_and_idempotence() {
 		d1.destroy()
 	}
 	mut d2 := parse(p2, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -300,32 +234,20 @@ fn test_law_canonical_determinism_and_idempotence() {
 		}
 	}
 	n1 := encode_canonical_from_view_into(mut o1, d1.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}, lim, .minimal) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	n2 := encode_canonical_from_view_into(mut o2, d2.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}, lim, .minimal) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -334,10 +256,7 @@ fn test_law_canonical_determinism_and_idempotence() {
 
 	// Idempotence: canon(canon(x)) == canon(x)
 	mut d3 := parse(o1[0..n1], lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -345,17 +264,11 @@ fn test_law_canonical_determinism_and_idempotence() {
 		d3.destroy()
 	}
 	n3 := encode_canonical_from_view_into(mut o3, d3.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}, lim, .minimal) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -393,10 +306,7 @@ fn test_law_strict_rfc8259_rejection() {
 			unsafe { b.free() }
 			assert false
 		} else {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 		}
 		unsafe { b.free() }
 	}
@@ -412,16 +322,10 @@ fn test_law_duplicate_key_policy() {
 		assert false
 	} else {
 		assert err.code() == err_duplicate_key
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	mut doc := parse(raw, lim, .last_wins) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -429,10 +333,7 @@ fn test_law_duplicate_key_policy() {
 		doc.destroy()
 	}
 	root := doc.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -441,10 +342,7 @@ fn test_law_duplicate_key_policy() {
 		assert false
 		return
 	}).as_i64() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	} == 30
@@ -453,10 +351,7 @@ fn test_law_duplicate_key_policy() {
 		unsafe { out.free() }
 	}
 	n := encode_canonical_from_view_into(mut out, root, lim, .minimal) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}

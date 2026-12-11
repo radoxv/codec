@@ -46,18 +46,12 @@ fn test_law_abi_compatibility() {
 		min_c := u16(rng.next_u64() % 20)
 		h := rng.next_u64()
 		p := new_abi_version(maj, min_p, 0, h) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		c := new_abi_version(maj, min_c, 0, h) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -67,10 +61,7 @@ fn test_law_abi_compatibility() {
 		assert p.compatible(c) == (min_p >= min_c)
 		// High-bit hash flip always incompatible
 		c_flip := new_abi_version(maj, 0, 0, h ^ (u64(1) << 63)) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -126,10 +117,7 @@ fn test_law_c_layout_alignment_and_order_invariance() {
 				sizes.free()
 				aligns.free()
 			}
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -141,10 +129,7 @@ fn test_law_c_layout_alignment_and_order_invariance() {
 				sizes.free()
 				aligns.free()
 			}
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -157,10 +142,7 @@ fn test_law_c_layout_alignment_and_order_invariance() {
 				sizes.free()
 				aligns.free()
 			}
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -174,10 +156,7 @@ fn test_law_c_layout_alignment_and_order_invariance() {
 				sizes.free()
 				aligns.free()
 			}
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -191,10 +170,7 @@ fn test_law_c_layout_alignment_and_order_invariance() {
 		mut prev_end := u64(0)
 		for i in 0 .. n {
 			off := l1.field_offset(i) or {
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 				return
 			}
@@ -242,10 +218,7 @@ fn test_law_foreign_buffer_once_only() {
 	for _ in 0 .. 25 {
 		mut ctr := LawFreeCounter{}
 		mut fb := adopt_foreign_buffer(buf.data, 4, law_free_cb, &ctr, 64) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -304,10 +277,7 @@ fn test_law_zero_unwind_status_mapping() {
 		st := status_from_error(err)
 		assert i32(st) < 0
 		assert status_from_i32(i32(st)) == st
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -329,26 +299,17 @@ fn check_roundtrip_step(mut cf CallFrame, v_u64 u64) {
 
 	cf.reset()
 	cf.push(arg_u64(v_u64)) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	out_u64 := cf.call(identity_abi_fn, unsafe { nil }) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	got_u64 := out_u64.as_u64() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -356,26 +317,17 @@ fn check_roundtrip_step(mut cf CallFrame, v_u64 u64) {
 
 	cf.reset()
 	cf.push(arg_i64(v_i64)) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	out_i64 := cf.call(identity_abi_fn, unsafe { nil }) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	got_i64 := out_i64.as_i64() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -383,26 +335,17 @@ fn check_roundtrip_step(mut cf CallFrame, v_u64 u64) {
 
 	cf.reset()
 	cf.push(arg_u32(v_u32)) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	out_u32 := cf.call(identity_abi_fn, unsafe { nil }) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	got_u32 := out_u32.as_u32() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -410,26 +353,17 @@ fn check_roundtrip_step(mut cf CallFrame, v_u64 u64) {
 
 	cf.reset()
 	cf.push(arg_i32(v_i32)) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	out_i32 := cf.call(identity_abi_fn, unsafe { nil }) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	got_i32 := out_i32.as_i32() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -439,10 +373,7 @@ fn check_roundtrip_step(mut cf CallFrame, v_u64 u64) {
 fn test_law_abi_arg_roundtrip() {
 	mut rng := new_law_rng(0x9876543210abcdef)
 	mut cf := new_call_frame(1) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}

@@ -37,10 +37,7 @@ fn test_tokenizer_9_tokens_and_eof() {
 		unsafe { raw.free() }
 	}
 	mut tok := new_tokenizer(raw, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -52,10 +49,7 @@ fn test_tokenizer_9_tokens_and_eof() {
 	mut count := 0
 	for {
 		t, ok := tok.next() or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -69,10 +63,7 @@ fn test_tokenizer_9_tokens_and_eof() {
 	assert count == 9
 	// Calling next() again after EOF continues to return (Token{}, false).
 	t_eof, ok_eof := tok.next() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -86,10 +77,7 @@ fn test_limits_and_policies_validation() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_limits
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	raw := '{}'.bytes()
 	defer {
@@ -100,16 +88,10 @@ fn test_limits_and_policies_validation() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	mut doc := parse(raw, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -120,10 +102,7 @@ fn test_limits_and_policies_validation() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -137,10 +116,7 @@ fn test_bom_and_invalid_utf8_rejected() {
 		assert false
 	} else {
 		assert err.code() == err_bom_rejected
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	bad_utf8 := [u8(`"`), 192, 175, `"`]
 	defer {
@@ -150,10 +126,7 @@ fn test_bom_and_invalid_utf8_rejected() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_utf8
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -166,10 +139,7 @@ fn test_surrogates_and_unescaping() {
 			assert false
 		} else {
 			assert err.code() == err_invalid_surrogate
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 		}
 		unsafe { b.free() }
 	}
@@ -181,10 +151,7 @@ fn test_surrogates_and_unescaping() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_escape
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	ctrl := [u8(`"`), 0x01, `"`]
 	defer {
@@ -194,10 +161,7 @@ fn test_surrogates_and_unescaping() {
 		assert false
 	} else {
 		assert err.code() == err_syntax
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	emoji := '"\\uD83D\\uDE00"'.bytes()
@@ -205,10 +169,7 @@ fn test_surrogates_and_unescaping() {
 		unsafe { emoji.free() }
 	}
 	mut doc := parse(emoji, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -216,10 +177,7 @@ fn test_surrogates_and_unescaping() {
 		doc.destroy()
 	}
 	root := doc.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -228,20 +186,14 @@ fn test_surrogates_and_unescaping() {
 		unsafe { out.free() }
 	}
 	n := root.unescape_string_into(mut out) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	assert n == 4
 	assert out[0] == 0xf0 && out[1] == 0x9f && out[2] == 0x98 && out[3] == 0x80
 	s := root.as_string() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -266,10 +218,7 @@ fn test_depth_boundary_and_tokenizer_error_atomicity() {
 		unsafe { ok4.free() }
 	}
 	mut doc4 := parse(ok4, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -283,10 +232,7 @@ fn test_depth_boundary_and_tokenizer_error_atomicity() {
 		assert false
 	} else {
 		assert err.code() == err_depth_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	// Error atomicity on Tokenizer.next()
@@ -295,26 +241,17 @@ fn test_depth_boundary_and_tokenizer_error_atomicity() {
 		unsafe { err_input.free() }
 	}
 	mut t := new_tokenizer(err_input, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	_, _ = t.next() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	_, _ = t.next() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -324,10 +261,7 @@ fn test_depth_boundary_and_tokenizer_error_atomicity() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_number
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	assert t.pos == pos_before
 	assert t.depth == depth_before
@@ -343,17 +277,11 @@ fn test_duplicate_decoded_key_policies() {
 		assert false
 	} else {
 		assert err.code() == err_duplicate_key
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	mut doc := parse(raw, lim, .last_wins) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -361,10 +289,7 @@ fn test_duplicate_decoded_key_policies() {
 		doc.destroy()
 	}
 	root := doc.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -374,10 +299,7 @@ fn test_duplicate_decoded_key_policies() {
 		return
 	}
 	val := a_view.as_i64() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -393,10 +315,7 @@ fn test_numeric_boundaries_and_strict_grammar() {
 			assert false
 		} else {
 			assert err.code() == err_invalid_number
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 		}
 		unsafe { b.free() }
 	}
@@ -406,10 +325,7 @@ fn test_numeric_boundaries_and_strict_grammar() {
 		unsafe { raw.free() }
 	}
 	mut doc := parse(raw, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -417,10 +333,7 @@ fn test_numeric_boundaries_and_strict_grammar() {
 		doc.destroy()
 	}
 	root := doc.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -429,10 +342,7 @@ fn test_numeric_boundaries_and_strict_grammar() {
 		return
 	}
 	assert (u64_v.as_u64() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}) == u64(9223372036854775808)
@@ -440,10 +350,7 @@ fn test_numeric_boundaries_and_strict_grammar() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_number
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	min_v := root.get('min_i') or {
@@ -451,10 +358,7 @@ fn test_numeric_boundaries_and_strict_grammar() {
 		return
 	}
 	assert (min_v.as_i64() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}) == i64(-9223372036854775807 - 1)
@@ -467,10 +371,7 @@ fn test_numeric_boundaries_and_strict_grammar() {
 		assert false
 	} else {
 		assert err.code() == err_non_finite_float
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	nz_v := root.get('neg_zero') or {
@@ -478,10 +379,7 @@ fn test_numeric_boundaries_and_strict_grammar() {
 		return
 	}
 	assert (nz_v.as_i64() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}) == 0
@@ -501,10 +399,7 @@ fn test_typed_decode_and_schema_validation() {
 		unsafe { raw.free() }
 	}
 	rec := decode[SensorReading](raw, lim, .reject, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -527,10 +422,7 @@ fn test_typed_decode_and_schema_validation() {
 		assert false
 	} else {
 		assert err.code() == err_type_mismatch
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	// Schema validation
@@ -569,10 +461,7 @@ fn test_typed_decode_and_schema_validation() {
 		max_name_bytes: 64
 	}
 	mut s := schema.new_schema('SensorReading', schema.SchemaVersion{ major: 1 }, specs, slim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -580,10 +469,7 @@ fn test_typed_decode_and_schema_validation() {
 		s.destroy()
 	}
 	mut doc := parse(raw, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -591,10 +477,7 @@ fn test_typed_decode_and_schema_validation() {
 		doc.destroy()
 	}
 	validate_against_schema(&doc, &s, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -607,10 +490,7 @@ fn test_canonical_encoder_and_error_atomicity() {
 		unsafe { raw.free() }
 	}
 	mut doc := parse(raw, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -618,10 +498,7 @@ fn test_canonical_encoder_and_error_atomicity() {
 		doc.destroy()
 	}
 	root := doc.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -630,10 +507,7 @@ fn test_canonical_encoder_and_error_atomicity() {
 		unsafe { out.free() }
 	}
 	n := encode_canonical_from_view_into(mut out, root, lim, .minimal) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -642,10 +516,7 @@ fn test_canonical_encoder_and_error_atomicity() {
 
 	// OwnedEncoder + NaN rejection + error atomicity
 	mut oenc := new_encoder(32, lim, .escape_non_ascii) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -653,18 +524,12 @@ fn test_canonical_encoder_and_error_atomicity() {
 		oenc.destroy()
 	}
 	oenc.begin_object() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	oenc.write_key('k') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -673,33 +538,21 @@ fn test_canonical_encoder_and_error_atomicity() {
 		assert false
 	} else {
 		assert err.code() == err_non_finite_float
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	assert oenc.written_len() == len_before
 	oenc.write_string('😀') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	oenc.end_object() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	oenc.finish() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -710,18 +563,12 @@ fn test_canonical_encoder_and_error_atomicity() {
 fn concurrent_json_reader_worker(doc &JsonDocument) int {
 	for i := 0; i < 500; i++ {
 		root := doc.root() or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			return 1
 		}
 		a := root.get('a') or { return 2 }
 		v1 := a.as_i64() or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			return 3
 		}
 		if v1 != 10 {
@@ -730,10 +577,7 @@ fn concurrent_json_reader_worker(doc &JsonDocument) int {
 		arr := root.get('arr') or { return 5 }
 		el := arr.at(1) or { return 6 }
 		v2 := el.as_i64() or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			return 7
 		}
 		if v2 != 22 {
@@ -754,8 +598,7 @@ fn test_concurrent_readonly_json_views_tsan() {
 	unsafe {
 		*doc_ptr = parse(raw, lim, .reject) or {
 			free(doc_ptr)
-			errors.destroy_error_payload(err)
-			err.free()
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -787,10 +630,7 @@ fn test_canonical_sort_escaped_key_order() {
 		unsafe { raw.free() }
 	}
 	mut doc := parse(raw, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -798,10 +638,7 @@ fn test_canonical_sort_escaped_key_order() {
 		doc.destroy()
 	}
 	root := doc.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -810,10 +647,7 @@ fn test_canonical_sort_escaped_key_order() {
 		unsafe { out.free() }
 	}
 	n := encode_canonical_from_view_into(mut out, root, lim, .minimal) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -828,10 +662,7 @@ fn test_as_u64_rejects_u64_max_plus_one() {
 		unsafe { raw.free() }
 	}
 	mut doc := parse(raw, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -839,10 +670,7 @@ fn test_as_u64_rejects_u64_max_plus_one() {
 		doc.destroy()
 	}
 	root := doc.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -850,10 +678,7 @@ fn test_as_u64_rejects_u64_max_plus_one() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_number
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -869,53 +694,35 @@ fn test_finite_float_bit_exact_roundtrip() {
 	}
 	for v in vals {
 		mut enc := new_encoder_into(mut buf, lim, .minimal) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		enc.write_f64(v) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		enc.finish() or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		n := enc.written_len()
 		mut doc := parse(buf[0..n], lim, .reject) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		root := doc.root() or {
 			doc.destroy()
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
 		got := root.as_f64() or {
 			doc.destroy()
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -972,10 +779,7 @@ fn test_depth_256_accepted_257_rejected_and_limits_validate() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_limits
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	lim := JsonLimits{
@@ -986,10 +790,7 @@ fn test_depth_256_accepted_257_rejected_and_limits_validate() {
 		max_members:      256
 	}
 	lim.validate() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -999,10 +800,7 @@ fn test_depth_256_accepted_257_rejected_and_limits_validate() {
 		unsafe { ok_raw.free() }
 	}
 	mut doc := parse(ok_raw, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1010,10 +808,7 @@ fn test_depth_256_accepted_257_rejected_and_limits_validate() {
 		doc.destroy()
 	}
 	root := doc.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1022,10 +817,7 @@ fn test_depth_256_accepted_257_rejected_and_limits_validate() {
 		unsafe { enc_buf.free() }
 	}
 	n := encode_canonical_from_view_into(mut enc_buf, root, lim, .minimal) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1039,10 +831,7 @@ fn test_depth_256_accepted_257_rejected_and_limits_validate() {
 		assert false
 	} else {
 		assert err.code() == err_depth_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -1053,10 +842,7 @@ fn test_encode_from_view_error_atomicity_sentinel() {
 		unsafe { raw.free() }
 	}
 	mut doc := parse(raw, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1064,10 +850,7 @@ fn test_encode_from_view_error_atomicity_sentinel() {
 		doc.destroy()
 	}
 	root := doc.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1082,10 +865,7 @@ fn test_encode_from_view_error_atomicity_sentinel() {
 		assert false
 	} else {
 		assert err.code() == err_buffer_too_small
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	for b in dst_preserve {
 		assert b == sentinel
@@ -1099,10 +879,7 @@ fn test_encode_from_view_error_atomicity_sentinel() {
 		assert false
 	} else {
 		assert err.code() == err_buffer_too_small
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	for b in dst_canon {
 		assert b == sentinel
@@ -1158,10 +935,7 @@ fn test_large_5000_key_object_linear_parse_and_canonical_sort() {
 		max_members:      n_keys + 16
 	}
 	mut doc := parse(raw, lim, .reject) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1169,10 +943,7 @@ fn test_large_5000_key_object_linear_parse_and_canonical_sort() {
 		doc.destroy()
 	}
 	root := doc.root() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -1182,10 +953,7 @@ fn test_large_5000_key_object_linear_parse_and_canonical_sort() {
 		return
 	}
 	assert v0.as_i64() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	} == 0
@@ -1194,10 +962,7 @@ fn test_large_5000_key_object_linear_parse_and_canonical_sort() {
 		return
 	}
 	assert v4999.as_i64() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	} == 4999
@@ -1207,10 +972,7 @@ fn test_large_5000_key_object_linear_parse_and_canonical_sort() {
 		unsafe { out.free() }
 	}
 	written := encode_canonical_from_view_into(mut out, root, lim, .minimal) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}

@@ -11,29 +11,20 @@ fn test_unicode_version_and_limits() {
 	}
 	bad1.validate() or {
 		assert errors.code_of(err) == err_invalid_limits
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		bad2 := TextLimits{
 			max_output_bytes:  64
 			max_combining_run: 0
 		}
 		bad2.validate() or {
 			assert errors.code_of(err) == err_invalid_limits
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			good := TextLimits{
 				max_output_bytes:  64
 				max_combining_run: 8
 			}
 			good.validate() or {
-				errors.destroy_error_payload(err)
-				unsafe {
-					err.free()
-				}
+				errors.destroy_error(err)
 				assert false
 			}
 			return
@@ -51,10 +42,7 @@ fn test_textview_valid_and_codepoints() {
 		}
 	}
 	tv := view_bytes(raw) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -80,10 +68,7 @@ fn test_textview_valid_and_codepoints() {
 	assert cps[3] == 0x1f680
 
 	empty := view('') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -108,30 +93,21 @@ fn test_textview_invalid_utf8_rejected() {
 	} else {
 		assert errors.code_of(err) == err_invalid_utf8
 		assert errors.category_of(err) == .invalid_input
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	if _ := view_bytes(overlong) {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_invalid_utf8
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	if _ := view_bytes(truncated) {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_invalid_utf8
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -143,10 +119,7 @@ fn test_slice_bytes_boundary_and_oob() {
 		}
 	}
 	tv := view_bytes(euro) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -162,10 +135,7 @@ fn test_slice_bytes_boundary_and_oob() {
 	} else {
 		assert errors.code_of(err) == err_not_char_boundary
 		assert errors.category_of(err) == .invalid_input
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	if _ := tv.slice_bytes(3, 1) {
@@ -173,37 +143,25 @@ fn test_slice_bytes_boundary_and_oob() {
 	} else {
 		assert errors.code_of(err) == err_out_of_bounds
 		assert errors.category_of(err) == .invalid_input
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	if _ := tv.slice_bytes(-1, 2) {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_out_of_bounds
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	if _ := tv.slice_bytes(0, 4) {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_out_of_bounds
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	sub := tv.slice_bytes(0, 3) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -215,43 +173,28 @@ fn test_slice_bytes_boundary_and_oob() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_uninitialized
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
 fn test_textview_find() {
 	hay := view('hello €🚀 world') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	needle := view('€🚀') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	empty := view('') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	missing := view('xyz') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -263,10 +206,7 @@ fn test_textview_find() {
 fn test_graphemes_uax29_contract_and_rules() {
 	// Contract case: "\r\n" (0:2), "e\u0301" (2:5), "👩\u200d🔬" (5:16), "🇺🇸" (16:24)
 	tv := view('\r\ne\u0301👩\u200d🔬🇺🇸') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -283,10 +223,7 @@ fn test_graphemes_uax29_contract_and_rules() {
 		starts << g.start
 		ends << g.end
 		sub := g.slice_of(tv) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			assert false
 			return
 		}
@@ -300,10 +237,7 @@ fn test_graphemes_uax29_contract_and_rules() {
 
 	// GB11 multi-ZWJ family emoji
 	fam := view('👨\u200d👩\u200d👧') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -315,10 +249,7 @@ fn test_graphemes_uax29_contract_and_rules() {
 
 	// GB12/13 odd/even Regional_Indicator flags
 	flags3 := view('🇺🇸🇺') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -330,10 +261,7 @@ fn test_graphemes_uax29_contract_and_rules() {
 
 	// GB6/7/8 Hangul jamo
 	hangul := view('\u1100\u1161\u11A8') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -345,10 +273,7 @@ fn test_graphemes_uax29_contract_and_rules() {
 
 	// GB9c Devanagari Indic Conjunct Break: क + ् + ष
 	dev := view('क\u094Dष') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -367,18 +292,12 @@ fn test_normalize_golden_and_edge_cases() {
 
 	// NFC / NFD golden: e + U+0301 -> c3a9 | 65cc81
 	tv_e := view('e\u0301') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	mut nfc_e := normalize(tv_e, .nfc, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -386,10 +305,7 @@ fn test_normalize_golden_and_edge_cases() {
 		nfc_e.destroy()
 	}
 	mut nfd_e := normalize(tv_e, .nfd, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -409,18 +325,12 @@ fn test_normalize_golden_and_edge_cases() {
 
 	// NFKC golden: U+FB01 (fi ligature) -> 6669 ("fi")
 	tv_fi := view('\uFB01') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	mut nfkc_fi := normalize(tv_fi, .nfkc, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -437,18 +347,12 @@ fn test_normalize_golden_and_edge_cases() {
 
 	// Hangul algorithmic NFD (18B) + NFC roundtrip
 	tv_han := view('가나다') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	mut nfd_han := normalize(tv_han, .nfd, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -457,18 +361,12 @@ fn test_normalize_golden_and_edge_cases() {
 	}
 	assert nfd_han.as_bytes().len == 18
 	nfd_han_view := nfd_han.as_view() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	mut nfc_han := normalize(nfd_han_view, .nfc, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -479,18 +377,12 @@ fn test_normalize_golden_and_edge_cases() {
 
 	// Composition exclusions: U+0958 -> U+0915 + U+093C in both NFD and NFC
 	tv_excl := view('\u0958') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	mut nfc_excl := normalize(tv_excl, .nfc, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -501,18 +393,12 @@ fn test_normalize_golden_and_edge_cases() {
 
 	// Blocked composition: 'e' + U+030A (ccc=230) + U+0301 (ccc=230) stays uncomposed
 	tv_blk := view('e\u030A\u0301') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	mut nfc_blk := normalize(tv_blk, .nfc, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -523,18 +409,12 @@ fn test_normalize_golden_and_edge_cases() {
 
 	// Equal-CCC stability: U+0301 (230) + U+0300 (230) keeps order
 	tv_eq := view('x\u0301\u0300') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	mut nfd_eq := normalize(tv_eq, .nfd, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -549,18 +429,12 @@ fn test_normalize_golden_and_edge_cases() {
 		max_combining_run: 4
 	}
 	tv_4 := view('a\u0301\u0302\u0303\u0304') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	mut ok4 := normalize(tv_4, .nfd, cap4) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -570,17 +444,11 @@ fn test_normalize_golden_and_edge_cases() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_uninitialized
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	tv_5 := view('a\u0301\u0302\u0303\u0304\u0305') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -589,10 +457,7 @@ fn test_normalize_golden_and_edge_cases() {
 	} else {
 		assert errors.code_of(err) == err_combining_run_exceeded
 		assert errors.category_of(err) == .limit_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	// Error atomicity of normalize_into
@@ -606,20 +471,14 @@ fn test_normalize_golden_and_edge_cases() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_buffer_too_small
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	assert dst[0] == 0xaa && dst[1] == 0xaa
 }
 
 fn test_locale_turkic_and_confusables() {
 	tr := parse_locale('tr') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -634,10 +493,7 @@ fn test_locale_turkic_and_confusables() {
 	}
 
 	az := parse_locale('az-Latn-AZ') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -648,10 +504,7 @@ fn test_locale_turkic_and_confusables() {
 	}
 
 	en := parse_locale('en-US') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -666,69 +519,45 @@ fn test_locale_turkic_and_confusables() {
 			assert false
 		} else {
 			assert errors.code_of(err) == err_invalid_locale
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 		}
 	}
 
 	upper_i := view('I') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	dotless_i := view('ı') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	dotted_upper_i := view('İ') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	lower_i := view('i') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 
 	c1 := tr.compare(upper_i, dotless_i, .turkic_case_fold) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	assert c1 == 0
 	c2 := tr.compare(dotted_upper_i, lower_i, .turkic_case_fold) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	assert c2 == 0
 	c3 := tr.compare(upper_i, lower_i, .turkic_case_fold) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -738,43 +567,28 @@ fn test_locale_turkic_and_confusables() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_invalid_policy
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 
 	// Confusable non-equivalence: Latin 'a' vs Cyrillic 'а'
 	lat_a := view('a') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	cyr_a := view('а') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	cmp_bin := en.compare(lat_a, cyr_a, .codepoint_binary) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	assert cmp_bin != 0
 	cmp_tr := tr.compare(lat_a, cyr_a, .turkic_case_fold) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -786,28 +600,19 @@ fn test_locale_turkic_and_confusables() {
 	assert !az.is_language('tr')
 	assert !az.is_language('a')
 	az_c1 := az.compare(upper_i, dotless_i, .turkic_case_fold) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	assert az_c1 == 0
 	az_c2 := az.compare(dotted_upper_i, lower_i, .turkic_case_fold) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	assert az_c2 == 0
 	az_c3 := az.compare(upper_i, lower_i, .turkic_case_fold) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -816,10 +621,7 @@ fn test_locale_turkic_and_confusables() {
 
 fn count_graphemes(s string) int {
 	tv := view(s) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return -1
 	}
@@ -842,10 +644,7 @@ fn test_ucd16_grapheme_regressions_and_decomp_bound() {
 
 	// Early decomposition bound on U+FDFA (18 codepoints) with max_output_bytes: 16 -> 30407
 	fdfa := view('\uFDFA') or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -858,27 +657,18 @@ fn test_ucd16_grapheme_regressions_and_decomp_bound() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_limit_exceeded
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
 fn assert_norm_eq(input string, form NormalizationForm, expected string, lim TextLimits) {
 	tv := view(input) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	mut out := normalize(tv, form, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}

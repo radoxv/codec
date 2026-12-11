@@ -32,10 +32,7 @@ fn default_limits() SchemaLimits {
 
 fn must_new_schema(name string, ver SchemaVersion, fields []FieldSpec, lim SchemaLimits) Schema {
 	return new_schema(name, ver, fields, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		panic('unexpected new_schema failure')
 	}
 }
@@ -76,10 +73,7 @@ fn test_fingerprint_golden_and_permutation_invariance() {
 		s2.destroy()
 	}
 	hex1 := s1.fingerprint_hex() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -87,10 +81,7 @@ fn test_fingerprint_golden_and_permutation_invariance() {
 		unsafe { hex1.free() }
 	}
 	hex2 := s2.fingerprint_hex() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -100,10 +91,7 @@ fn test_fingerprint_golden_and_permutation_invariance() {
 	assert hex1 == '9c1d09811583de15f566109b28ae7c272a1e478be3c2064c5c942f63df1e88d1'
 	assert hex1 == hex2
 	u64_fp := s1.fingerprint_u64() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -114,10 +102,7 @@ fn test_fingerprint_golden_and_permutation_invariance() {
 		unsafe { hex_buf.free() }
 	}
 	n := s1.fingerprint_hex_into(mut hex_buf) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -144,10 +129,7 @@ fn test_fingerprint_sha256_block_boundaries() {
 		s55.destroy()
 	}
 	h55 := s55.fingerprint_hex() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -162,10 +144,7 @@ fn test_fingerprint_sha256_block_boundaries() {
 		s56.destroy()
 	}
 	h56 := s56.fingerprint_hex() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -180,10 +159,7 @@ fn test_fingerprint_sha256_block_boundaries() {
 		s64.destroy()
 	}
 	h64 := s64.fingerprint_hex() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -209,10 +185,7 @@ fn test_fingerprint_sha256_block_boundaries() {
 		s128.destroy()
 	}
 	h128 := s128.fingerprint_hex() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -230,10 +203,7 @@ fn test_reflect_of_struct_explicit_and_decl_order() {
 		patch: 0
 	}
 	mut s := of[ReflectReading]('ReflectReading', ver, .explicit_attr_only, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -244,26 +214,17 @@ fn test_reflect_of_struct_explicit_and_decl_order() {
 	assert s.name() == 'ReflectReading'
 	assert s.field_count() == 3
 	v0 := s.field_at(0) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	v1 := s.field_at(1) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	v2 := s.field_at(2) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -275,25 +236,16 @@ fn test_reflect_of_struct_explicit_and_decl_order() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_field
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	if _ := of[ReflectUnsupportedMap]('BadMap', ver, .explicit_attr_only, lim) {
 		assert false
 	} else {
 		assert err.code() == err_unsupported_type
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 	mut s_decl := of[ReflectDeclOrder]('DeclOrder', ver, .declaration_order_1based, lim) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -323,10 +275,7 @@ fn expect_new_schema_err(name string, ver SchemaVersion, fields []FieldSpec, lim
 		assert false
 	} else {
 		assert err.code() == expected_code
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -497,18 +446,12 @@ fn test_validation_rejections_and_defaults() {
 		sz_pos.destroy()
 	}
 	fp_neg := sz_neg.fingerprint() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
 	fp_pos := sz_pos.fingerprint() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -527,10 +470,7 @@ fn test_validation_rejections_and_defaults() {
 		assert false
 	} else {
 		assert err.code() == err_uninitialized
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 	}
 }
 
@@ -594,10 +534,7 @@ fn test_compatibility_and_diff_and_validate_report() {
 		new_req.destroy()
 	}
 	mut rep_req := new_req.compatible(&old_s, .backward, .exact_only) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -647,10 +584,7 @@ fn test_compatibility_and_diff_and_validate_report() {
 		new_opt.destroy()
 	}
 	mut rep_opt := new_opt.compatible(&old_s, .backward, .exact_only) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -677,10 +611,7 @@ fn test_compatibility_and_diff_and_validate_report() {
 		new_drop.destroy()
 	}
 	mut rep_drop := new_drop.compatible(&old_s, .forward, .exact_only) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -714,10 +645,7 @@ fn test_compatibility_and_diff_and_validate_report() {
 		new_wide.destroy()
 	}
 	mut rep_wb := new_wide.compatible(&old_s, .backward, .allow_widening) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -726,10 +654,7 @@ fn test_compatibility_and_diff_and_validate_report() {
 	}
 	assert rep_wb.is_compatible()
 	mut rep_wf := new_wide.compatible(&old_s, .forward, .allow_widening) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -738,10 +663,7 @@ fn test_compatibility_and_diff_and_validate_report() {
 	}
 	assert !rep_wf.is_compatible()
 	mut rep_wfull := new_wide.compatible(&old_s, .full, .allow_widening) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -773,10 +695,7 @@ fn test_compatibility_and_diff_and_validate_report() {
 		new_diff_s.destroy()
 	}
 	mut d := new_diff_s.diff(&old_s) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -789,10 +708,7 @@ fn test_compatibility_and_diff_and_validate_report() {
 	assert d.changed_ids().len == 1 && d.changed_ids()[0] == 1
 
 	mut vrep := validate.new_report(16) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -800,10 +716,7 @@ fn test_compatibility_and_diff_and_validate_report() {
 		vrep.destroy()
 	}
 	validate_schema_report(&new_diff_s, mut vrep) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -813,10 +726,7 @@ fn test_compatibility_and_diff_and_validate_report() {
 
 fn check_compat_bool(new_s &Schema, old_s &Schema, dir CompatibilityDirection, expected bool) {
 	mut rep := new_s.compatible(old_s, dir, .exact_only) or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
@@ -962,10 +872,7 @@ fn test_compatibility_max_bytes_and_deprecated_to_required() {
 fn concurrent_reader_worker(s &Schema, expected_fp [32]u8) int {
 	for _ in 0 .. 200 {
 		fp := s.fingerprint() or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			return 1
 		}
 		if fp != expected_fp {
@@ -980,10 +887,7 @@ fn concurrent_reader_worker(s &Schema, expected_fp [32]u8) int {
 			return 6
 		}
 		mut rep := s.compatible(s, .full, .exact_only) or {
-			errors.destroy_error_payload(err)
-			unsafe {
-				err.free()
-			}
+			errors.destroy_error(err)
 			return 7
 		}
 		ok := rep.is_compatible()
@@ -1027,10 +931,7 @@ fn test_concurrent_immutable_readers() {
 		unsafe { free(s_ptr) }
 	}
 	expected_fp := s_ptr.fingerprint() or {
-		errors.destroy_error_payload(err)
-		unsafe {
-			err.free()
-		}
+		errors.destroy_error(err)
 		assert false
 		return
 	}
