@@ -751,6 +751,11 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 			assert false
 			return
 		}
+		defer {
+			if h.is_open() {
+				h.destroy()
+			}
+		}
 		assert h.is_open()
 
 		// C layout oracle check
@@ -834,7 +839,8 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 		}
 		assert bad_hash_err
 
-		// Non-zero reserved field in probe must fail closed
+		// Non-zero reserved field in probe must fail closed and unload handle
+		mut bad_res_err := false
 		load_native_trusted(lib_path, TrustBoundaryOptions{
 			acknowledge_untrusted_code_not_isolated: true
 			expected_abi:                            expected_ok
@@ -842,9 +848,20 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 		}) or {
 			assert errors.code_of(err) == err_abi_incompatible
 			errors.destroy_error(err)
-			return
+			bad_res_err = true
+			ForeignHandle{}
 		}
-		assert false
+		assert bad_res_err
+
+		// Verify the DLL/SO file can be unlinked after close + failed ABI probes
+		// (on Windows, any leaked HMODULE keeps the file locked and fails os.rm!)
+		$if windows {
+			os.rm(lib_path) or {
+				errors.destroy_error(err)
+				assert false, 'failed to delete loaded DLL after close/probes (leaked HMODULE?)'
+				return
+			}
+		}
 	}
 }
 
