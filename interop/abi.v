@@ -119,7 +119,10 @@ pub fn c_abi_layout(s &schema.Schema) !CAbiLayout {
 	}
 	for i in 0 .. count {
 		fv := s.field_at(i) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			return errors.new_literal(err_uninitialized, .invalid_input, 'failed to read schema field')
 		}
 		sz, al := c_scalar_size_align(fv.kind)!
@@ -129,7 +132,10 @@ pub fn c_abi_layout(s &schema.Schema) !CAbiLayout {
 		}
 	}
 	mut lay := layout.compute_layout(specs) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_layout_unsupported, .unsupported, 'failed to compute C ABI layout')
 	}
 	mut ok := false
@@ -145,11 +151,17 @@ pub fn c_abi_layout(s &schema.Schema) !CAbiLayout {
 	h = fnv1a_u8(h, 0)
 	for i in 0 .. count {
 		fv := s.field_at(i) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			return errors.new_literal(err_uninitialized, .invalid_input, 'failed to read schema field')
 		}
 		off := lay.field_offset(i) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			return errors.new_literal(err_out_of_bounds, .invalid_input, 'layout field offset out of bounds')
 		}
 		sp := specs[i]
@@ -204,7 +216,10 @@ pub fn (l &CAbiLayout) field_offset(index int) !u64 {
 		return errors.new_literal(err_out_of_bounds, .invalid_input, 'field index out of bounds')
 	}
 	return l.lay.field_offset(index) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_out_of_bounds, .invalid_input, 'field index out of bounds')
 	}
 }

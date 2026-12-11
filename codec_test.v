@@ -96,7 +96,10 @@ fn test_constants_and_policies() {
 
 	Limits{}.validate() or {
 		assert err.code() == err_invalid_limits
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	bad_lim := Limits{
 		max_frame_bytes:   100
@@ -106,12 +109,18 @@ fn test_constants_and_policies() {
 	}
 	bad_lim.validate() or {
 		assert err.code() == err_invalid_limits
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	lim := default_limits()
 	lim.validate() or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 	}
 
@@ -123,31 +132,46 @@ fn test_constants_and_policies() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	if _ := new_writer_into(mut buf, .unset, lim) {
 		assert false
 	} else {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	if _ := new_writer(16, .unset, lim) {
 		assert false
 	} else {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	if _ := encode_frame_into(mut buf, [], .unset, lim) {
 		assert false
 	} else {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	if _, _ := decode_frame(buf, .unset, lim) {
 		assert false
 	} else {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }
 
@@ -170,22 +194,34 @@ fn check_reader_endian_values(data []u8, lim Limits) ! {
 	assert rl.position() == 12
 	rl.seek(-1) or {
 		assert err.code() == err_out_of_bounds
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert rl.position() == 12
 	rl.seek(100) or {
 		assert err.code() == err_out_of_bounds
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert rl.position() == 12
 	rl.skip(100) or {
 		assert err.code() == err_out_of_bounds
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert rl.position() == 12
 	rl.skip(-1) or {
 		assert err.code() == err_out_of_bounds
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert rl.position() == 12
 
@@ -195,7 +231,10 @@ fn check_reader_endian_values(data []u8, lim Limits) ! {
 		assert false
 	} else {
 		assert err.code() == err_unexpected_eof
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert rl.position() == pos_before
 }
@@ -208,46 +247,70 @@ fn test_reader_writer_endian_and_atomicity() {
 	}
 	// Little-endian
 	mut wl := new_writer_into(mut buf, .little, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	wl.write_u32(0x12345678) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	assert buf[0] == 0x78 && buf[1] == 0x56 && buf[2] == 0x34 && buf[3] == 0x12
 	wl.write_u16_be(0xabcd) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	assert buf[4] == 0xab && buf[5] == 0xcd
 	wl.write_i16(-1234) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	wl.write_i32(-123456) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	wl.write_f32(1.5) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 
 	check_reader_endian_values(wl.bytes_view(), lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 	}
 
 	// OwnedWriter roundtrip and idempotent destroy
 	check_owned_writer_roundtrip(lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 	}
 	check_owned_writer_destroy(lim)
@@ -255,12 +318,18 @@ fn test_reader_writer_endian_and_atomicity() {
 
 fn check_owned_writer_destroy(lim Limits) {
 	mut ow := new_writer(8, .big, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	ow.write_u32(0x11223344) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		ow.destroy()
 		assert false
 		return
@@ -275,7 +344,10 @@ fn check_owned_writer_destroy(lim Limits) {
 	assert ow.written_len() == 0
 	ow.write_u8(1) or {
 		assert err.code() == err_uninitialized
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }
 
@@ -291,19 +363,28 @@ fn test_writer_sentinel_atomicity_and_overlap() {
 		unsafe { dst.free() }
 	}
 	mut w := new_writer_into(mut dst, .little, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	w.write_u16(0x0102) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	// Try to write u64 (8 bytes) when only 4 remain -> must fail and leave dst[2..6] as 0xa5
 	w.write_u64(0x1122334455667788) or {
 		assert err.code() == err_buffer_too_small
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert w.written_len() == 2
 	for i in 2 .. 6 {
@@ -316,7 +397,10 @@ fn test_writer_sentinel_atomicity_and_overlap() {
 	}
 	w.write_length_prefixed(payload) or {
 		assert err.code() == err_buffer_too_small
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert w.written_len() == 2
 	for i in 2 .. 6 {
@@ -330,7 +414,10 @@ fn test_writer_sentinel_atomicity_and_overlap() {
 	bad_utf8 := unsafe { tos(bad_bytes.data, bad_bytes.len) }
 	w.write_utf8(bad_utf8) or {
 		assert err.code() == err_invalid_utf8
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert w.written_len() == 2
 	for i in 2 .. 6 {
@@ -340,7 +427,10 @@ fn test_writer_sentinel_atomicity_and_overlap() {
 	overlap_slice := unsafe { dst[1..4] }
 	w.write_bytes(overlap_slice) or {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert w.written_len() == 2
 	for i in 2 .. 6 {
@@ -355,12 +445,18 @@ fn test_utf8_views_and_embedded_nul() {
 		unsafe { raw.free() }
 	}
 	mut r := new_reader(raw, .little, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	s := r.read_utf8_view(5) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -374,7 +470,10 @@ fn test_utf8_views_and_embedded_nul() {
 		unsafe { bad.free() }
 	}
 	mut r2 := new_reader(bad, .little, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -382,7 +481,10 @@ fn test_utf8_views_and_embedded_nul() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_utf8
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert r2.position() == 0
 }
@@ -394,7 +496,10 @@ fn test_varint_and_zigzag_matrix() {
 	}
 	// max_u64 -> 10 bytes ending in 0x01
 	n := encode_uvarint_into(max_u64, mut buf) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -405,7 +510,10 @@ fn test_varint_and_zigzag_matrix() {
 	}
 	assert buf[..n] == expected_max
 	v, consumed := decode_uvarint(buf[..n]) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -420,7 +528,10 @@ fn test_varint_and_zigzag_matrix() {
 		assert false
 	} else {
 		assert err.code() == err_non_canonical_varint
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	overflow_10_a := [u8(0xff), 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02]
 	defer {
@@ -430,7 +541,10 @@ fn test_varint_and_zigzag_matrix() {
 		assert false
 	} else {
 		assert err.code() == err_varint_overflow
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	overflow_10_b := [u8(0x80), 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80]
 	defer {
@@ -440,7 +554,10 @@ fn test_varint_and_zigzag_matrix() {
 		assert false
 	} else {
 		assert err.code() == err_varint_overflow
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	// Overlong 2-byte [0x80, 0x00] -> 30008
 	overlong_2 := [u8(0x80), 0x00]
@@ -451,7 +568,10 @@ fn test_varint_and_zigzag_matrix() {
 		assert false
 	} else {
 		assert err.code() == err_non_canonical_varint
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	// Truncated -> 30004
 	trunc_1 := [u8(0x80)]
@@ -462,19 +582,28 @@ fn test_varint_and_zigzag_matrix() {
 		assert false
 	} else {
 		assert err.code() == err_unexpected_eof
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	// ZigZag extrema: min_i64 <-> max_u64
 	sn := encode_svarint_into(min_i64, mut buf) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	assert sn == 10
 	assert buf[..sn] == expected_max
 	sv, scons := decode_svarint(buf[..sn]) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -489,7 +618,10 @@ fn test_varint_and_zigzag_matrix() {
 		assert false
 	} else {
 		assert err.code() == err_buffer_too_small
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert small[0] == 0xa5 && small[1] == 0xa5
 }
@@ -502,7 +634,10 @@ fn test_frame_golden_policies_and_tamper() {
 	}
 	// Empty CRC32C golden: 4344434601010000000000004e275e9f
 	n_empty := encode_frame_into(mut dst, [], .crc32c, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -520,12 +655,18 @@ fn test_frame_golden_policies_and_tamper() {
 		unsafe { payload.free() }
 	}
 	n_msg := encode_frame_into(mut dst, payload, .crc32c, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	fv, consumed := decode_frame(dst[..n_msg], .crc32c, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -538,7 +679,10 @@ fn test_frame_golden_policies_and_tamper() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_frame
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	// None frame under .crc32c -> 30009
 	mut no_crc_buf := []u8{len: 32}
@@ -546,7 +690,10 @@ fn test_frame_golden_policies_and_tamper() {
 		unsafe { no_crc_buf.free() }
 	}
 	n_nocrc := encode_frame_into(mut no_crc_buf, payload, .none_checksum, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -554,7 +701,10 @@ fn test_frame_golden_policies_and_tamper() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_frame
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	// Tamper payload byte -> 30010
@@ -563,7 +713,10 @@ fn test_frame_golden_policies_and_tamper() {
 		assert false
 	} else {
 		assert err.code() == err_corrupt_checksum
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	dst[13] ^= 0x01
 
@@ -592,7 +745,10 @@ fn test_frame_golden_policies_and_tamper() {
 		assert false
 	} else {
 		assert err.code() == err_limit_exceeded
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }
 
@@ -610,7 +766,10 @@ fn test_streaming_read_write_frame() {
 		sw.free_buf()
 	}
 	written := write_frame_to(mut sw, payload, .crc32c, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -623,7 +782,10 @@ fn test_streaming_read_write_frame() {
 		chunk_size: 1
 	}
 	mut frame1, ok1 := read_frame_from(mut mr, .crc32c, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -636,7 +798,10 @@ fn test_streaming_read_write_frame() {
 
 	// Clean EOF at frame boundary -> (OwnedFrame{}, false)
 	mut frame2, ok2 := read_frame_from(mut mr, .crc32c, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -654,7 +819,10 @@ fn test_streaming_read_write_frame() {
 		assert false
 	} else {
 		assert err.code() == err_unexpected_eof
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	// Mid-payload EOF -> 30004
@@ -666,7 +834,10 @@ fn test_streaming_read_write_frame() {
 		assert false
 	} else {
 		assert err.code() == err_unexpected_eof
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	// Zero-write sink -> 30004
@@ -680,7 +851,10 @@ fn test_streaming_read_write_frame() {
 		assert false
 	} else {
 		assert err.code() == err_unexpected_eof
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }
 
@@ -728,7 +902,10 @@ fn test_scripted_stream_reader_transport_errors() {
 		unsafe { frame_buf.free() }
 	}
 	n := encode_frame_into(mut frame_buf, payload, .crc32c, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -738,7 +915,10 @@ fn test_scripted_stream_reader_transport_errors() {
 		data: []u8{}
 	}
 	mut f_eof, ok_eof := read_frame_from(mut sr_eof, .crc32c, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -756,7 +936,10 @@ fn test_scripted_stream_reader_transport_errors() {
 		assert false
 	} else {
 		assert err.code() == err_test_transport
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	// (c) Non-EOF transport error AFTER a short partial read -> returns error
@@ -769,7 +952,10 @@ fn test_scripted_stream_reader_transport_errors() {
 		assert false
 	} else {
 		assert err.code() == err_test_transport
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }
 
@@ -808,7 +994,10 @@ fn check_lp_view_trunc(trunc_buf []u8, lim Limits) ! {
 		assert false
 	} else {
 		assert err.code() == err_unexpected_eof
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert r_trunc.position() == pos_before_trunc
 }
@@ -828,7 +1017,10 @@ fn check_lp_view_limit(lim_buf []u8, lim Limits) ! {
 		assert false
 	} else {
 		assert err.code() == err_limit_exceeded
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert r_lim.position() == pos_before_lim
 }
@@ -845,7 +1037,10 @@ fn test_read_length_prefixed_view_cursor_atomicity() {
 		unsafe { ok_buf.free() }
 	}
 	check_lp_view_ok(ok_buf, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -855,7 +1050,10 @@ fn test_read_length_prefixed_view_cursor_atomicity() {
 		unsafe { trunc_buf.free() }
 	}
 	check_lp_view_trunc(trunc_buf, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -865,7 +1063,10 @@ fn test_read_length_prefixed_view_cursor_atomicity() {
 		unsafe { lim_buf.free() }
 	}
 	check_lp_view_limit(lim_buf, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -890,7 +1091,10 @@ fn test_encode_frame_into_overlap_and_adjacent() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_policy
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	for i in 0 .. 24 {
 		assert backing[i] == 0xa5
@@ -899,13 +1103,19 @@ fn test_encode_frame_into_overlap_and_adjacent() {
 	// Adjacent non-overlapping slices: dst = backing[..20], payload = backing[24..28] -> accepted!
 	adj_payload := unsafe { backing[24..28] }
 	written := encode_frame_into(mut dst_ov, adj_payload, .crc32c, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	assert written == frame_header_bytes + 4 + frame_checksum_bytes
 	fv, consumed := decode_frame(dst_ov[..written], .crc32c, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}

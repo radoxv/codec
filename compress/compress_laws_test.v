@@ -50,14 +50,20 @@ fn test_law_lossless_roundtrip_seeded_and_multiblock() {
 			for lvl in levels {
 				mut enc := encode(payload, algo, lvl, lim) or {
 					unsafe { payload.free() }
-					errors.destroy_error(err)
+					errors.destroy_error_payload(err)
+					unsafe {
+						err.free()
+					}
 					assert false
 					return
 				}
 				mut dec := decode(enc.bytes(), algo, lim) or {
 					enc.destroy()
 					unsafe { payload.free() }
-					errors.destroy_error(err)
+					errors.destroy_error_payload(err)
+					unsafe {
+						err.free()
+					}
 					assert false
 					return
 				}
@@ -84,13 +90,19 @@ fn test_law_streaming_equivalence_arbitrary_chunks() {
 
 	for algo in algos {
 		mut enc := encode(payload, algo, .balanced, lim) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		mut oneshot := decode(enc.bytes(), algo, lim) or {
 			enc.destroy()
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -99,7 +111,10 @@ fn test_law_streaming_equivalence_arbitrary_chunks() {
 			mut dec := new_decoder(algo, lim) or {
 				oneshot.destroy()
 				enc.destroy()
-				errors.destroy_error(err)
+				errors.destroy_error_payload(err)
+				unsafe {
+					err.free()
+				}
 				assert false
 				return
 			}
@@ -114,7 +129,10 @@ fn test_law_streaming_equivalence_arbitrary_chunks() {
 					dec.destroy()
 					oneshot.destroy()
 					enc.destroy()
-					errors.destroy_error(err)
+					errors.destroy_error_payload(err)
+					unsafe {
+						err.free()
+					}
 					assert false
 					return
 				}
@@ -139,7 +157,10 @@ fn test_law_streaming_equivalence_arbitrary_chunks() {
 				dec.destroy()
 				oneshot.destroy()
 				enc.destroy()
-				errors.destroy_error(err)
+				errors.destroy_error_payload(err)
+				unsafe {
+					err.free()
+				}
 				assert false
 				return
 			}
@@ -182,22 +203,34 @@ fn test_law_xxh32_and_limits_incremental() {
 		assert false
 	} else {
 		assert err.code() == err_corrupt_stream
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	if _ := lim.check(4, 32) {
 		assert false
 	} else {
 		assert err.code() == err_ratio_exceeded
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	if _ := lim.check(100, 257) {
 		assert false
 	} else {
 		assert err.code() == err_output_too_large
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	lim.check(10, 32) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 	}
 }
@@ -221,7 +254,10 @@ fn test_law_dictionary_id_isolation() {
 		}
 	}
 	mut da := train_dictionary(arr_a, 64, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -229,7 +265,10 @@ fn test_law_dictionary_id_isolation() {
 		da.destroy()
 	}
 	mut db := train_dictionary(arr_b, 64, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -239,7 +278,10 @@ fn test_law_dictionary_id_isolation() {
 	assert da.id() != db.id()
 
 	mut enc := encode_with_dictionary(sa, &da, .fast, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -248,7 +290,10 @@ fn test_law_dictionary_id_isolation() {
 	}
 
 	mut ok_dec := decode_with_dictionary(enc.bytes(), &da, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -260,13 +305,19 @@ fn test_law_dictionary_id_isolation() {
 		assert false
 	} else {
 		assert err.code() == err_dictionary_mismatch
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	if mut no_dict := decode(enc.bytes(), .lz4_frame, lim) {
 		no_dict.destroy()
 		assert false
 	} else {
 		assert err.code() == err_dictionary_mismatch
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }

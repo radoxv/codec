@@ -263,12 +263,18 @@ pub fn validate_schema_report(s &Schema, mut report validate.Report) ! {
 		return
 	}
 	s.lim.validate() or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		report.add('schema.limits', err_invalid_limits, 'invalid schema limits')!
 		return
 	}
 	s.ver.validate() or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		report.add('schema.version', err_invalid_version, 'invalid schema version')!
 	}
 	if !is_valid_schema_name(s.schema_name, s.lim.max_name_bytes) {
@@ -296,7 +302,10 @@ pub fn validate_schema_report(s &Schema, mut report validate.Report) ! {
 			report.add('schema.fields.max_bytes', err_invalid_field, 'max_bytes only allowed on bytes_t or string_t')!
 		}
 		validate_scalar_default(f.kind, f.default_val) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			report.add('schema.fields.default', err_invalid_field, 'invalid field default')!
 		}
 		for j := 0; j < i; j++ {

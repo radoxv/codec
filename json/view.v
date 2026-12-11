@@ -673,7 +673,10 @@ pub fn (v JsonView) as_f64() !f64 {
 	s := unsafe { tos(&v.input[node.start], node.end - node.start) }
 	val := strconv.atof64(s) or {
 		msg := if err is errors.StructuredError { '' } else { err.msg() }
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		if msg != '' {
 			unsafe { msg.free() }
 		}

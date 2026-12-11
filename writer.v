@@ -251,7 +251,10 @@ pub fn (mut w Writer) write_utf8(s string) ! {
 	}
 	s_bytes := unsafe { s.str.vbytes(s.len) }
 	bytes.validate_utf8(s_bytes) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_invalid_utf8, .invalid_input, 'invalid UTF-8 string')
 	}
 	if s.len > w.dst.len - w.pos {

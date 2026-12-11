@@ -37,12 +37,18 @@ fn test_endian_roundtrip_law() {
 		val := rng.next_u64()
 		// Little endian vs independent shift oracle
 		mut wl := new_writer_into(mut buf, .little, lim) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		wl.write_u64(val) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -50,12 +56,18 @@ fn test_endian_roundtrip_law() {
 			assert buf[i] == u8((val >> (i * 8)) & 0xff)
 		}
 		mut rl := new_reader(buf, .little, lim) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		got_l := rl.read_u64() or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -63,12 +75,18 @@ fn test_endian_roundtrip_law() {
 
 		// Big endian vs independent shift oracle
 		mut wb := new_writer_into(mut buf, .big, lim) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		wb.write_u64(val) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -76,12 +94,18 @@ fn test_endian_roundtrip_law() {
 			assert buf[i] == u8((val >> ((7 - i) * 8)) & 0xff)
 		}
 		mut rb := new_reader(buf, .big, lim) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		got_b := rb.read_u64() or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -103,13 +127,19 @@ fn test_varint_and_zigzag_bijection_law() {
 	}
 	for u in edge_u {
 		n := encode_uvarint_into(u, mut buf) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		assert n >= 1 && n <= max_varint_bytes
 		dec, used := decode_uvarint(buf[..n]) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -121,12 +151,18 @@ fn test_varint_and_zigzag_bijection_law() {
 	}
 	for s in edge_s {
 		n := encode_svarint_into(s, mut buf) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		dec, used := decode_svarint(buf[..n]) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -136,12 +172,18 @@ fn test_varint_and_zigzag_bijection_law() {
 		mask_shift := int(rng.next_u64() % 64)
 		raw := rng.next_u64() >> mask_shift
 		nu := encode_uvarint_into(raw, mut buf) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		du, uu := decode_uvarint(buf[..nu]) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -149,12 +191,18 @@ fn test_varint_and_zigzag_bijection_law() {
 
 		sval := i64(rng.next_u64())
 		ns := encode_svarint_into(sval, mut buf) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		ds, us := decode_svarint(buf[..ns]) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -179,7 +227,10 @@ fn test_frame_integrity_tamper_and_truncation_law() {
 		unsafe { frame.free() }
 	}
 	total := encode_frame_into(mut frame, payload, .crc32c, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -192,7 +243,10 @@ fn test_frame_integrity_tamper_and_truncation_law() {
 		if _, _ := decode_frame(frame, .crc32c, lim) {
 			assert false
 		} else {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 		}
 		frame[byte_idx] ^= bit_mask
 	}
@@ -203,7 +257,10 @@ fn test_frame_integrity_tamper_and_truncation_law() {
 			assert false
 		} else {
 			assert err.code() == err_unexpected_eof
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 		}
 	}
 }

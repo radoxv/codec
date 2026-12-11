@@ -67,7 +67,10 @@ pub fn view(input string) !TextView {
 	}
 	raw := unsafe { input.str.vbytes(input.len) }
 	bytes.validate_utf8(raw) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_invalid_utf8, .invalid_input, 'invalid utf-8')
 	}
 	return TextView{
@@ -87,7 +90,10 @@ pub fn view_bytes(input []u8) !TextView {
 		}
 	}
 	bytes.validate_utf8(input) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_invalid_utf8, .invalid_input, 'invalid utf-8')
 	}
 	return TextView{

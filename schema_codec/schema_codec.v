@@ -223,14 +223,20 @@ pub fn new_record(s &schema.Schema) !Record {
 		return errors.new_literal(err_uninitialized, .invalid_input, 'uninitialized schema')
 	}
 	fp := s.fingerprint() or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_schema_invalid, .invalid_input, 'failed to fingerprint schema')
 	}
 	n := s.field_count()
 	mut fields := []FieldMeta{cap: n}
 	for i := 0; i < n; i++ {
 		fv := s.field_at(i) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			if fields.cap > 0 {
 				unsafe { fields.free() }
 			}
@@ -418,7 +424,10 @@ pub fn (mut r Record) set_string(field_id u32, v string) ! {
 	if v != '' {
 		view := unsafe { v.str.vbytes(v.len) }
 		bytes.validate_utf8(view) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			return errors.new_literal(err_invalid_utf8, .invalid_input, 'invalid UTF-8 string')
 		}
 	}
@@ -573,18 +582,27 @@ pub fn compile(s &schema.Schema, format WireFormat, determinism DeterminismPolic
 		return errors.new_literal(err_invalid_policy, .invalid_input, 'codec policies must not be unset')
 	}
 	limits.validate() or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_invalid_limits, .invalid_input, 'codec limits must have all fields > 0')
 	}
 	fp := s.fingerprint() or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_schema_invalid, .invalid_input, 'failed to fingerprint schema')
 	}
 	n := s.field_count()
 	mut fields := []CompiledField{cap: n}
 	for i := 0; i < n; i++ {
 		fv := s.field_at(i) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			for j := 0; j < fields.len; j++ {
 				if fields[j].name.len > 0 {
 					unsafe { fields[j].name.free() }

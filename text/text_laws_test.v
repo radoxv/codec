@@ -73,7 +73,10 @@ fn build_seeded_utf8(mut rng SplitMix64, pieces int) []u8 {
 
 fn check_boundary_conservation(raw []u8) {
 	tv := view_bytes(raw) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -92,7 +95,10 @@ fn check_boundary_conservation(raw []u8) {
 				assert false
 			} else {
 				assert errors.code_of(err) == err_not_char_boundary
-				errors.destroy_error(err)
+				errors.destroy_error_payload(err)
+				unsafe {
+					err.free()
+				}
 			}
 		}
 	}
@@ -125,7 +131,10 @@ fn test_law_utf8_boundary_conservation_and_mid_codepoint_rejection() {
 
 fn check_normalization_laws(raw []u8, lim TextLimits) {
 	tv := view_bytes(raw) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -137,19 +146,28 @@ fn check_normalization_laws(raw []u8, lim TextLimits) {
 	}
 	for f in forms {
 		mut once := normalize(tv, f, lim) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		once_tv := once.as_view() or {
 			once.destroy()
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		mut twice := normalize(once_tv, f, lim) or {
 			once.destroy()
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -160,7 +178,10 @@ fn check_normalization_laws(raw []u8, lim TextLimits) {
 
 	// Canonical equivalence: NFD(NFC(x)) == NFD(x)
 	mut nfc1 := normalize(tv, .nfc, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -168,12 +189,18 @@ fn check_normalization_laws(raw []u8, lim TextLimits) {
 		nfc1.destroy()
 	}
 	nfc1_tv := nfc1.as_view() or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	mut nfd_of_nfc := normalize(nfc1_tv, .nfd, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -181,7 +208,10 @@ fn check_normalization_laws(raw []u8, lim TextLimits) {
 		nfd_of_nfc.destroy()
 	}
 	mut nfd1 := normalize(tv, .nfd, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -210,17 +240,26 @@ fn test_law_uax15_normalization_idempotence_and_equivalence() {
 
 fn check_locale_triplet(tr Locale, ra []u8, rb []u8, rc []u8) {
 	va := view_bytes(ra) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	vb := view_bytes(rb) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	vc := view_bytes(rc) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -232,29 +271,44 @@ fn check_locale_triplet(tr Locale, ra []u8, rb []u8, rc []u8) {
 	}
 	for m in modes {
 		aa := tr.compare(va, va, m) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		assert aa == 0
 		ab := tr.compare(va, vb, m) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		ba := tr.compare(vb, va, m) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		assert ab == -ba
 		bc := tr.compare(vb, vc, m) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		ac := tr.compare(va, vc, m) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -266,12 +320,18 @@ fn check_locale_triplet(tr Locale, ra []u8, rb []u8, rc []u8) {
 
 fn check_diff_vector(input string, exp_nfc string, exp_nfd string, exp_nfkc string, exp_nfkd string, lim TextLimits) {
 	tv := view(input) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	mut c := normalize(tv, .nfc, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -279,7 +339,10 @@ fn check_diff_vector(input string, exp_nfc string, exp_nfd string, exp_nfkc stri
 		c.destroy()
 	}
 	mut d := normalize(tv, .nfd, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -287,7 +350,10 @@ fn check_diff_vector(input string, exp_nfc string, exp_nfd string, exp_nfkc stri
 		d.destroy()
 	}
 	mut kc := normalize(tv, .nfkc, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -295,7 +361,10 @@ fn check_diff_vector(input string, exp_nfc string, exp_nfd string, exp_nfkc stri
 		kc.destroy()
 	}
 	mut kd := normalize(tv, .nfkd, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -313,7 +382,10 @@ fn test_law_locale_order_and_differential_vectors() {
 		state: u64(0x20261210c0dec003)
 	}
 	tr := parse_locale('tr') or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}

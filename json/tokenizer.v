@@ -250,7 +250,10 @@ pub fn new_tokenizer(input []u8, limits JsonLimits) !Tokenizer {
 		return errors.new_literal(err_bom_rejected, .invalid_input, 'utf-8 bom is not allowed')
 	}
 	bytes.validate_utf8(input) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_invalid_utf8, .invalid_input, 'invalid utf-8 in json input')
 	}
 	return Tokenizer{

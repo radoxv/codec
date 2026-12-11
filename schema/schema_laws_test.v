@@ -88,7 +88,10 @@ fn test_law_order_independent_fingerprint() {
 		}
 	}
 	mut s_base := new_schema('LawOrder', ver, base_specs, lim) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -96,7 +99,10 @@ fn test_law_order_independent_fingerprint() {
 		s_base.destroy()
 	}
 	expected := s_base.fingerprint() or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -115,13 +121,19 @@ fn test_law_order_independent_fingerprint() {
 			perm[j] = tmp
 		}
 		mut sp := new_schema('LawOrder', ver, perm, lim) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
 		fp := sp.fingerprint() or {
 			sp.destroy()
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -166,7 +178,10 @@ fn test_law_compatibility_reflexivity_duality_and_full_equivalence() {
 				specs_a.free()
 				specs_b.free()
 			}
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -176,7 +191,10 @@ fn test_law_compatibility_reflexivity_duality_and_full_equivalence() {
 				specs_a.free()
 				specs_b.free()
 			}
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -189,7 +207,10 @@ fn test_law_compatibility_reflexivity_duality_and_full_equivalence() {
 		mut r_self := sa.compatible(&sa, .full, .exact_only) or {
 			sa.destroy()
 			sb.destroy()
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -200,7 +221,10 @@ fn test_law_compatibility_reflexivity_duality_and_full_equivalence() {
 		mut b_back_a := sb.compatible(&sa, .backward, .exact_only) or {
 			sa.destroy()
 			sb.destroy()
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -208,7 +232,10 @@ fn test_law_compatibility_reflexivity_duality_and_full_equivalence() {
 			b_back_a.destroy()
 			sa.destroy()
 			sb.destroy()
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -220,7 +247,10 @@ fn test_law_compatibility_reflexivity_duality_and_full_equivalence() {
 		mut rep_back := sb.compatible(&sa, .backward, .allow_widening) or {
 			sa.destroy()
 			sb.destroy()
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -228,7 +258,10 @@ fn test_law_compatibility_reflexivity_duality_and_full_equivalence() {
 			rep_back.destroy()
 			sa.destroy()
 			sb.destroy()
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}
@@ -237,7 +270,10 @@ fn test_law_compatibility_reflexivity_duality_and_full_equivalence() {
 			rep_fwd.destroy()
 			sa.destroy()
 			sb.destroy()
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			assert false
 			return
 		}

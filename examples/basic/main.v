@@ -15,7 +15,10 @@ fn demo_add_one(args &interop.AbiArg, argc i32, out &interop.AbiArg, _ voidptr) 
 	}
 	v := unsafe { args[0] }.as_i64() or {
 		st := interop.status_from_error(err)
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return i32(st)
 	}
 	unsafe {
@@ -117,7 +120,10 @@ fn run_interop_demo(s &schema.Schema) ! {
 		if errors.code_of(err) == interop.err_invalid_policy {
 			wrong_tag_rejected = true
 		}
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		interop.AbiArg{}
 	}
 	if !provider.compatible(consumer) || out_val != 43 || layout.size_bytes() != 16

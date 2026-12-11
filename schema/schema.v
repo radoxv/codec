@@ -190,7 +190,10 @@ fn is_valid_schema_name(s string, max_bytes int) bool {
 	}
 	view := unsafe { s.str.vbytes(s.len) }
 	bytes.validate_utf8(view) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return false
 	}
 	return true

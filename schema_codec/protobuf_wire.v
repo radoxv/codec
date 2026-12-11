@@ -37,7 +37,10 @@ fn pb_wire_type(k schema.FieldKind) u8 {
 
 fn pb_map_varint_err(err IError, determinism DeterminismPolicy) IError {
 	code := err.code()
-	errors.destroy_error(err)
+	errors.destroy_error_payload(err)
+	unsafe {
+		err.free()
+	}
 	if code == codec.err_non_canonical_varint && determinism == .canonical {
 		return errors.new_literal(err_non_canonical, .corrupt, 'non-canonical varint in protobuf wire')
 	}
@@ -400,7 +403,10 @@ fn decode_protobuf_record(c &CompiledCodec, src []u8, mut values []RecordValue, 
 					n := int(ln_u64)
 					if n > 0 {
 						bytes.validate_utf8(src[pos..pos + n]) or {
-							errors.destroy_error(err)
+							errors.destroy_error_payload(err)
+							unsafe {
+								err.free()
+							}
 							return errors.new_literal(err_invalid_utf8, .invalid_input, 'invalid UTF-8 in protobuf string')
 						}
 					}

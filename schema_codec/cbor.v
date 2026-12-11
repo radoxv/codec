@@ -455,7 +455,10 @@ fn cbor_skip_item(src []u8, pos int, depth int, limits codec.Limits, determinism
 			n := int(arg)
 			if major == 3 && determinism == .canonical && n > 0 {
 				bytes.validate_utf8(src[p..p + n]) or {
-					errors.destroy_error(err)
+					errors.destroy_error_payload(err)
+					unsafe {
+						err.free()
+					}
 					return errors.new_literal(err_invalid_utf8, .invalid_input, 'invalid UTF-8 in cbor text')
 				}
 			}
@@ -765,7 +768,10 @@ fn decode_cbor_record(c &CompiledCodec, src []u8, mut values []RecordValue, mut 
 					n := int(varg)
 					if n > 0 {
 						bytes.validate_utf8(src[pos..pos + n]) or {
-							errors.destroy_error(err)
+							errors.destroy_error_payload(err)
+							unsafe {
+								err.free()
+							}
 							return errors.new_literal(err_invalid_utf8, .invalid_input, 'invalid UTF-8 in cbor string')
 						}
 					}

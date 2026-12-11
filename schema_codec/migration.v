@@ -46,11 +46,17 @@ pub fn plan_migration(src &schema.Schema, dst &schema.Schema, lossy LossyPolicy,
 		return errors.new_literal(err_invalid_policy, .invalid_input, 'migration policies must not be unset')
 	}
 	src_fp := src.fingerprint() or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_schema_invalid, .invalid_input, 'failed to fingerprint source schema')
 	}
 	dst_fp := dst.fingerprint() or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_schema_invalid, .invalid_input, 'failed to fingerprint destination schema')
 	}
 
@@ -63,12 +69,18 @@ pub fn plan_migration(src &schema.Schema, dst &schema.Schema, lossy LossyPolicy,
 	mut di := 0
 	for si < src_n && di < dst_n {
 		sf := src.field_at(si) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			free_migration_parts(mut dropped, mut dst_fields)
 			return errors.new_literal(err_schema_invalid, .invalid_input, 'failed to read source schema field')
 		}
 		df := dst.field_at(di) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			free_migration_parts(mut dropped, mut dst_fields)
 			return errors.new_literal(err_schema_invalid, .invalid_input, 'failed to read destination schema field')
 		}
@@ -112,7 +124,10 @@ pub fn plan_migration(src &schema.Schema, dst &schema.Schema, lossy LossyPolicy,
 	}
 	for si < src_n {
 		sf := src.field_at(si) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			free_migration_parts(mut dropped, mut dst_fields)
 			return errors.new_literal(err_schema_invalid, .invalid_input, 'failed to read source schema field')
 		}
@@ -125,7 +140,10 @@ pub fn plan_migration(src &schema.Schema, dst &schema.Schema, lossy LossyPolicy,
 	}
 	for di < dst_n {
 		df := dst.field_at(di) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 			free_migration_parts(mut dropped, mut dst_fields)
 			return errors.new_literal(err_schema_invalid, .invalid_input, 'failed to read destination schema field')
 		}

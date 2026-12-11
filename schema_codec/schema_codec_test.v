@@ -50,7 +50,8 @@ fn must_schema_ptr(name string, fields []schema.FieldSpec) &schema.Schema {
 	mut p := unsafe { &schema.Schema(vcalloc(int(sizeof(schema.Schema)))) }
 	unsafe {
 		*p = schema.new_schema(name, schema.SchemaVersion{ major: 1 }, fields, default_schema_limits()) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			err.free()
 			panic('unexpected new_schema failure')
 		}
 	}
@@ -122,7 +123,10 @@ fn test_protobuf_wire_golden_and_roundtrip() {
 		free_schema_ptr(mut s)
 	}
 	mut cc := compile_ptr(s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -130,7 +134,10 @@ fn test_protobuf_wire_golden_and_roundtrip() {
 		free_compiled_ptr(mut cc)
 	}
 	mut rec := new_record_ptr(s) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -138,17 +145,26 @@ fn test_protobuf_wire_golden_and_roundtrip() {
 		free_record_ptr(mut rec)
 	}
 	rec.set_i64(1, -77) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	rec.set_string(2, 'hi') or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	enc := encode_record(cc, rec) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -162,7 +178,10 @@ fn test_protobuf_wire_golden_and_roundtrip() {
 	assert hex == '08990112026869'
 
 	mut dec := decode_record_ptr(cc, enc) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -200,7 +219,10 @@ fn test_cbor_rfc8949_canonical_golden_with_binary16_float() {
 		free_schema_ptr(mut s)
 	}
 	mut cc := compile_ptr(s, .cbor_rfc8949, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -208,7 +230,10 @@ fn test_cbor_rfc8949_canonical_golden_with_binary16_float() {
 		free_compiled_ptr(mut cc)
 	}
 	mut rec := new_record_ptr(s) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -216,22 +241,34 @@ fn test_cbor_rfc8949_canonical_golden_with_binary16_float() {
 		free_record_ptr(mut rec)
 	}
 	rec.set_i64(1, -77) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	rec.set_string(2, 'hi') or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	rec.set_f64(3, 1.5) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	enc := encode_record(cc, rec) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -245,7 +282,10 @@ fn test_cbor_rfc8949_canonical_golden_with_binary16_float() {
 	assert hex == 'a301384c0262686903f93e00'
 
 	mut dec := decode_record_ptr(cc, enc) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -284,7 +324,10 @@ fn test_canonical_determinism_order_independent() {
 		free_schema_ptr(mut s)
 	}
 	mut pb := compile_ptr(s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -292,7 +335,10 @@ fn test_canonical_determinism_order_independent() {
 		free_compiled_ptr(mut pb)
 	}
 	mut cb := compile_ptr(s, .cbor_rfc8949, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -301,7 +347,10 @@ fn test_canonical_determinism_order_independent() {
 	}
 
 	mut r1 := new_record_ptr(s) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -309,7 +358,10 @@ fn test_canonical_determinism_order_independent() {
 		free_record_ptr(mut r1)
 	}
 	mut r2 := new_record_ptr(s) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -323,39 +375,60 @@ fn test_canonical_determinism_order_independent() {
 	}
 
 	r1.set_u64(10, 42) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	r1.set_bool(2, true) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	r1.set_bytes(5, payload) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 
 	r2.set_bytes(5, payload) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	r2.set_bool(2, true) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	r2.set_u64(10, 42) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 
 	pb1 := encode_record(pb, r1) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -363,7 +436,10 @@ fn test_canonical_determinism_order_independent() {
 		unsafe { pb1.free() }
 	}
 	pb2 := encode_record(pb, r2) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -373,7 +449,10 @@ fn test_canonical_determinism_order_independent() {
 	assert bytes.equal_bytes(pb1, pb2)
 
 	cb1 := encode_record(cb, r1) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -381,7 +460,10 @@ fn test_canonical_determinism_order_independent() {
 		unsafe { cb1.free() }
 	}
 	cb2 := encode_record(cb, r2) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -430,7 +512,10 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 	}
 
 	mut enc_v2 := compile_ptr(s_v2, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -438,7 +523,10 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 		free_compiled_ptr(mut enc_v2)
 	}
 	mut r_v2 := new_record_ptr(s_v2) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -446,17 +534,26 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 		free_record_ptr(mut r_v2)
 	}
 	r_v2.set_u64(1, 100) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	r_v2.set_string(7, 'ext') or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	wire := encode_record(enc_v2, r_v2) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -465,7 +562,10 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 	}
 
 	mut rej := compile_ptr(s_v1, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -477,11 +577,17 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 		assert false
 	} else {
 		assert err.code() == err_unknown_field
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	mut ign := compile_ptr(s_v1, .protobuf_wire, .canonical, .ignore, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -489,7 +595,10 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 		free_compiled_ptr(mut ign)
 	}
 	mut rec_ign := decode_record_ptr(ign, wire) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -497,7 +606,10 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 	free_record_ptr(mut rec_ign)
 
 	mut pres := compile_ptr(s_v1, .protobuf_wire, .canonical, .preserve, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -505,7 +617,10 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 		free_compiled_ptr(mut pres)
 	}
 	mut rec_pres := decode_record_ptr(pres, wire) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -514,7 +629,10 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 	}
 	assert rec_pres.unknown_count() == 1
 	uv := rec_pres.unknown_at(0) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -523,7 +641,10 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 	assert uv.wire_type == 2
 
 	reencoded := encode_record(pres, rec_pres) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -533,7 +654,10 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 	assert bytes.equal_bytes(reencoded, wire)
 
 	mut cbor_pres := compile_ptr(s_v1, .cbor_rfc8949, .canonical, .preserve, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -545,7 +669,10 @@ fn test_unknown_field_policies_and_cross_format_rejection() {
 		assert false
 	} else {
 		assert err.code() == err_incompatible_migration
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }
 
@@ -566,7 +693,10 @@ fn test_missing_required_and_wire_rejections() {
 		free_schema_ptr(mut s)
 	}
 	mut pb := compile_ptr(s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -574,7 +704,10 @@ fn test_missing_required_and_wire_rejections() {
 		free_compiled_ptr(mut pb)
 	}
 	mut cb := compile_ptr(s, .cbor_rfc8949, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -583,7 +716,10 @@ fn test_missing_required_and_wire_rejections() {
 	}
 
 	mut rec := new_record_ptr(s) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -595,7 +731,10 @@ fn test_missing_required_and_wire_rejections() {
 		assert false
 	} else {
 		assert err.code() == err_missing_required
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	empty_pb := []u8{}
@@ -604,7 +743,10 @@ fn test_missing_required_and_wire_rejections() {
 		assert false
 	} else {
 		assert err.code() == err_missing_required
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	indef_cbor := [u8(0xbf), 0xff]
@@ -616,7 +758,10 @@ fn test_missing_required_and_wire_rejections() {
 		assert false
 	} else {
 		assert err.code() == err_non_canonical
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	pb_group := [u8(11), 12]
@@ -628,7 +773,10 @@ fn test_missing_required_and_wire_rejections() {
 		assert false
 	} else {
 		assert err.code() == err_corrupt_wire
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }
 
@@ -649,7 +797,10 @@ fn test_cbor_float_edge_cases_and_canonical_strictness() {
 		free_schema_ptr(mut s)
 	}
 	mut cb := compile_ptr(s, .cbor_rfc8949, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -657,7 +808,10 @@ fn test_cbor_float_edge_cases_and_canonical_strictness() {
 		free_compiled_ptr(mut cb)
 	}
 	mut rec := new_record_ptr(s) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -667,12 +821,18 @@ fn test_cbor_float_edge_cases_and_canonical_strictness() {
 
 	// -0.0 -> a1 01 f9 80 00
 	rec.set_f64(1, math.f64_from_bits(u64(0x8000000000000000))) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	neg_zero := encode_record(cb, rec) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -685,7 +845,10 @@ fn test_cbor_float_edge_cases_and_canonical_strictness() {
 	}
 	assert bytes.equal_bytes(neg_zero, exp_nz)
 	mut dec_nz := decode_record_ptr(cb, neg_zero) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -694,12 +857,18 @@ fn test_cbor_float_edge_cases_and_canonical_strictness() {
 
 	// +Inf -> a1 01 f9 7c 00
 	rec.set_f64(1, math.inf(1)) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	pos_inf := encode_record(cb, rec) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -714,12 +883,18 @@ fn test_cbor_float_edge_cases_and_canonical_strictness() {
 
 	// NaN -> a1 01 f9 7e 00
 	rec.set_f64(1, math.nan()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	nan_enc := encode_record(cb, rec) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -742,7 +917,10 @@ fn test_cbor_float_edge_cases_and_canonical_strictness() {
 		assert false
 	} else {
 		assert err.code() == err_non_canonical
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	// Duplicate CBOR map key -> 30311
@@ -755,7 +933,10 @@ fn test_cbor_float_edge_cases_and_canonical_strictness() {
 		assert false
 	} else {
 		assert err.code() == err_duplicate_field
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }
 
@@ -812,13 +993,17 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 		assert false
 	} else {
 		assert err.code() == err_lossy_forbidden
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	mut mig := unsafe { &Migration(vcalloc(int(sizeof(Migration)))) }
 	unsafe {
 		*mig = plan_migration(src_s, dst_s, .allow_lossy, .allow_widening) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			err.free()
 			free(mig)
 			assert false
 			return
@@ -832,7 +1017,10 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 	assert mig.dropped_field_ids() == exp_drop
 
 	mut old_rec := new_record_ptr(src_s) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		mig.destroy()
 		unsafe { free(mig) }
 		assert false
@@ -844,7 +1032,10 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 		unsafe { free(old_rec) }
 	}
 	old_rec.set_i64(1, -42) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		mig.destroy()
 		unsafe { free(mig) }
 		assert false
@@ -852,14 +1043,20 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 	}
 	// Overwrite string twice to verify 0 leaks under -gc none
 	old_rec.set_string(2, 'first-heap-string-value') or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		mig.destroy()
 		unsafe { free(mig) }
 		assert false
 		return
 	}
 	old_rec.set_string(2, 'second-heap-string-value') or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		mig.destroy()
 		unsafe { free(mig) }
 		assert false
@@ -869,7 +1066,8 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 	mut new_rec := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
 	unsafe {
 		*new_rec = mig.apply(old_rec) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			err.free()
 			free(new_rec)
 			mig.destroy()
 			free(mig)
@@ -890,7 +1088,8 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 	unsafe {
 		*st_s = schema.of[TestUserStruct]('TestUserStruct', schema.SchemaVersion{ major: 1 },
 			.explicit_attr_only, default_schema_limits()) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			err.free()
 			free(st_s)
 			assert false
 			return
@@ -900,7 +1099,10 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 		free_schema_ptr(mut st_s)
 	}
 	mut cc := compile_ptr(st_s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -921,7 +1123,10 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 		tag:    tag_bytes
 	}
 	st_wire := encode_struct(cc, u) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -929,7 +1134,10 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 		unsafe { st_wire.free() }
 	}
 	mut dec_u := decode_struct[TestUserStruct](cc, st_wire) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -954,7 +1162,10 @@ fn test_migration_and_struct_roundtrip_and_gc_none_leaks() {
 		}
 		assert false
 	} else {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }
 
@@ -979,7 +1190,10 @@ fn test_encode_into_atomicity_and_protobuf_id_constraints() {
 		assert false
 	} else {
 		assert err.code() == err_schema_invalid
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	specs := [
@@ -998,7 +1212,10 @@ fn test_encode_into_atomicity_and_protobuf_id_constraints() {
 		free_schema_ptr(mut s)
 	}
 	mut cc := compile_ptr(s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1006,7 +1223,10 @@ fn test_encode_into_atomicity_and_protobuf_id_constraints() {
 		free_compiled_ptr(mut cc)
 	}
 	mut rec := new_record_ptr(s) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1014,7 +1234,10 @@ fn test_encode_into_atomicity_and_protobuf_id_constraints() {
 		free_record_ptr(mut rec)
 	}
 	rec.set_u64(1, 0x123456) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1026,7 +1249,10 @@ fn test_encode_into_atomicity_and_protobuf_id_constraints() {
 		assert false
 	} else {
 		assert err.code() == err_buffer_too_small
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert tiny[0] == 0xaa
 	assert tiny[1] == 0xbb
@@ -1055,7 +1281,10 @@ fn test_canonical_out_of_order_and_nested_unknown_cbor() {
 		free_schema_ptr(mut s)
 	}
 	mut cb_canon := compile_ptr(s, .cbor_rfc8949, .canonical, .preserve, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1063,7 +1292,10 @@ fn test_canonical_out_of_order_and_nested_unknown_cbor() {
 		free_compiled_ptr(mut cb_canon)
 	}
 	mut cb_std := compile_ptr(s, .cbor_rfc8949, .standard, .preserve, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1071,7 +1303,10 @@ fn test_canonical_out_of_order_and_nested_unknown_cbor() {
 		free_compiled_ptr(mut cb_std)
 	}
 	mut pb_canon := compile_ptr(s, .protobuf_wire, .canonical, .preserve, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1089,7 +1324,10 @@ fn test_canonical_out_of_order_and_nested_unknown_cbor() {
 		assert false
 	} else {
 		assert err.code() == err_non_canonical
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	// Out-of-order canonical Protobuf: field 2 = 5, field 1 = 7 -> 10 05 08 07
@@ -1102,7 +1340,10 @@ fn test_canonical_out_of_order_and_nested_unknown_cbor() {
 		assert false
 	} else {
 		assert err.code() == err_non_canonical
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	// Standard preserve -> canonical re-emit: valid sorted nested unknown CBOR map
@@ -1112,7 +1353,10 @@ fn test_canonical_out_of_order_and_nested_unknown_cbor() {
 		unsafe { valid_nested.free() }
 	}
 	mut r_ok := decode_record_ptr(cb_std, valid_nested) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1120,7 +1364,10 @@ fn test_canonical_out_of_order_and_nested_unknown_cbor() {
 		free_record_ptr(mut r_ok)
 	}
 	re_ok := encode_record(cb_canon, r_ok) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1136,7 +1383,10 @@ fn test_canonical_out_of_order_and_nested_unknown_cbor() {
 		unsafe { rev_nested.free() }
 	}
 	mut r_rev := decode_record_ptr(cb_std, rev_nested) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1148,7 +1398,10 @@ fn test_canonical_out_of_order_and_nested_unknown_cbor() {
 		assert false
 	} else {
 		assert err.code() == err_non_canonical
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 
 	// Standard preserve -> canonical re-emit: invalid UTF-8 nested text in unknown CBOR item
@@ -1158,7 +1411,10 @@ fn test_canonical_out_of_order_and_nested_unknown_cbor() {
 		unsafe { bad_utf8_nested.free() }
 	}
 	mut r_utf8 := decode_record_ptr(cb_std, bad_utf8_nested) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1170,7 +1426,10 @@ fn test_canonical_out_of_order_and_nested_unknown_cbor() {
 		assert false
 	} else {
 		assert err.code() == err_invalid_utf8
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }
 
@@ -1221,7 +1480,10 @@ fn test_protobuf_bitwidth_overflow_boundaries() {
 		free_schema_ptr(mut s)
 	}
 	mut pb := compile_ptr(s, .protobuf_wire, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1253,7 +1515,10 @@ fn test_protobuf_bitwidth_overflow_boundaries() {
 			assert false
 		} else {
 			assert err.code() == err_corrupt_wire
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			unsafe {
+				err.free()
+			}
 		}
 	}
 }
@@ -1275,7 +1540,10 @@ fn test_cbor_subnormal_half_precision() {
 		free_schema_ptr(mut s)
 	}
 	mut cb := compile_ptr(s, .cbor_rfc8949, .canonical, .reject, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1283,7 +1551,10 @@ fn test_cbor_subnormal_half_precision() {
 		free_compiled_ptr(mut cb)
 	}
 	mut rec := new_record_ptr(s) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1294,12 +1565,18 @@ fn test_cbor_subnormal_half_precision() {
 	// Smallest positive half-precision subnormal: 2^-24 -> a1 01 f9 00 01
 	sub_f16 := math.ldexp(1.0, -24)
 	rec.set_f64(1, sub_f16) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	enc_f16 := encode_record(cb, rec) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1312,7 +1589,10 @@ fn test_cbor_subnormal_half_precision() {
 	}
 	assert bytes.equal_bytes(enc_f16, exp_f16)
 	mut dec_f16 := decode_record_ptr(cb, enc_f16) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1322,12 +1602,18 @@ fn test_cbor_subnormal_half_precision() {
 	// 2^-25 is exact in binary32 (0xfa) but not binary16 (0xf9)
 	sub_f32 := math.ldexp(1.0, -25)
 	rec.set_f64(1, sub_f32) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	enc_f32 := encode_record(cb, rec) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1336,7 +1622,10 @@ fn test_cbor_subnormal_half_precision() {
 	}
 	assert enc_f32.len == 7 && enc_f32[2] == 0xfa
 	mut dec_f32 := decode_record_ptr(cb, enc_f32) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1346,12 +1635,18 @@ fn test_cbor_subnormal_half_precision() {
 	// 1.0 + 2^-30 requires binary64 (0xfb)
 	val_f64 := 1.0 + math.ldexp(1.0, -30)
 	rec.set_f64(1, val_f64) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
 	enc_f64 := encode_record(cb, rec) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1360,7 +1655,10 @@ fn test_cbor_subnormal_half_precision() {
 	}
 	assert enc_f64.len == 11 && enc_f64[2] == 0xfb
 	mut dec_f64 := decode_record_ptr(cb, enc_f64) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1424,7 +1722,8 @@ fn test_migration_mismatch_and_forbid_lossy_unknowns() {
 	mut mig := unsafe { &Migration(vcalloc(int(sizeof(Migration)))) }
 	unsafe {
 		*mig = plan_migration(s1, s2, .forbid_lossy, .exact_only) or {
-			errors.destroy_error(err)
+			errors.destroy_error_payload(err)
+			err.free()
 			free(mig)
 			assert false
 			return
@@ -1437,7 +1736,10 @@ fn test_migration_mismatch_and_forbid_lossy_unknowns() {
 
 	// Mismatched source schema fingerprint -> err_schema_invalid, source unchanged
 	mut rec_other := new_record_ptr(s_other) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1445,7 +1747,10 @@ fn test_migration_mismatch_and_forbid_lossy_unknowns() {
 		free_record_ptr(mut rec_other)
 	}
 	rec_other.set_u64(1, 555) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1454,13 +1759,19 @@ fn test_migration_mismatch_and_forbid_lossy_unknowns() {
 		assert false
 	} else {
 		assert err.code() == err_schema_invalid
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 	assert rec_other.get_u64(1) or { 0 } == 555
 
 	// Record carrying preserved unknown field rejected under .forbid_lossy (30313)
 	mut pres := compile_ptr(s1, .cbor_rfc8949, .canonical, .preserve, default_codec_limits()) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1472,7 +1783,10 @@ fn test_migration_mismatch_and_forbid_lossy_unknowns() {
 		unsafe { wire_with_unk.free() }
 	}
 	mut rec_unk := decode_record_ptr(pres, wire_with_unk) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		assert false
 		return
 	}
@@ -1485,6 +1799,9 @@ fn test_migration_mismatch_and_forbid_lossy_unknowns() {
 		assert false
 	} else {
 		assert err.code() == err_lossy_forbidden
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 	}
 }

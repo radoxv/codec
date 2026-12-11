@@ -254,7 +254,10 @@ pub fn (mut r Reader) read_utf8_view(n int) !string {
 	}
 	slice := unsafe { r.data[r.pos..r.pos + n] }
 	bytes.validate_utf8(slice) or {
-		errors.destroy_error(err)
+		errors.destroy_error_payload(err)
+		unsafe {
+			err.free()
+		}
 		return errors.new_literal(err_invalid_utf8, .invalid_input, 'invalid UTF-8 bytes in reader')
 	}
 	s := unsafe { tos(slice.data, slice.len) }
