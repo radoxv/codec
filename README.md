@@ -1,31 +1,20 @@
 # codec
 
-[![CI](https://github.com/radoxv/codec/actions/workflows/ci.yml/badge.svg)](https://github.com/radoxv/codec/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![V 0.5.3](https://img.shields.io/badge/V-0.5.3-5d87bf.svg)
-[![7 modules](https://img.shields.io/badge/modules-7-2ea44f.svg)](#modules)
-[![GitHub Sponsors](https://img.shields.io/badge/Sponsor-rad--ox-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/rad-ox)
+[![CI](https://img.shields.io/github/actions/workflow/status/radoxv/codec/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/radoxv/codec/actions/workflows/ci.yml)
+![V 0.5.3](https://img.shields.io/badge/V-0.5.3-5D87BF?style=flat-square)
+[![License: MIT](https://img.shields.io/badge/license-MIT-455A64?style=flat-square)](LICENSE)
+[![Sponsor](https://img.shields.io/badge/sponsor-rad--ox-EA4AAA?style=flat-square&logo=githubsponsors)](https://github.com/sponsors/rad-ox)
 
-Explicit-policy schema, bounded binary framing, strict JSON, Protobuf/CBOR
-schema codecs, pinned Unicode text, bounded streaming compression, and C ABI
-interop for **V**.
+Schemas, bounded binary framing, strict JSON, Protobuf/CBOR codecs, pinned
+Unicode text, streaming compression, and C ABI helpers for V.
 
-- **Bounded & fail-closed by design** — explicit `Limits`, `.unset` policy
-  enums, canonical varints, strict RFC 8259 JSON (rejecting BOM, lone
-  surrogates, and non-finite floats), incremental anti-decompression-bomb
-  guards, and error-atomic cursors.
-- **Dual memory mode (GC default & `-gc none`)** — verified **0 leaks** under
-  GCC ASan/LSan/UBSan (`make lsan`) and **0 data races** under ThreadSanitizer
-  (`make tsan`).
-- **Acyclic Phase-03 DAG** — depends exclusively on
-  [`radoxv/base`](https://github.com/radoxv/base) (`v0.2.2`),
-  [`radoxv/memory`](https://github.com/radoxv/memory) (`v0.1.0`), and
-  [`radoxv/kernels`](https://github.com/radoxv/kernels) (`v0.2.0`), enforced by
-  `python3 tools/check_imports.py`.
+- **Bounded decoders:** every reader, parser, and decompressor takes a `Limits` struct (max size, nesting depth, expansion ratio) and leaves cursors untouched on error.
+- **Strict wire rules:** RFC 8259 JSON rejects BOMs, lone surrogates, and non-finite floats; varints require canonical encoding.
+- **Small dependency graph:** builds with default GC or `-gc none` on top of `base`, `memory`, and `kernels`; Linux CI runs ASan/LSan/UBSan and TSan.
 
 ## Installation
 
-Add `radoxv/codec` and its three runtime dependencies to your `v.mod`:
+Add `codec` and its direct dependencies to your `v.mod` (exact tested refs live in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 
 ```v
 Module {
@@ -40,7 +29,7 @@ Module {
 }
 ```
 
-Or install directly into `VMODULES`:
+Or install into `VMODULES`:
 
 ```sh
 v install https://github.com/radoxv/base
@@ -51,19 +40,14 @@ v install https://github.com/radoxv/codec
 
 ## Quick Start
 
-Frame a binary payload with Castagnoli CRC32C, fingerprint an authoritative
-schema, parse strict JSON via a zero-copy structural view, and round-trip a
-bounded LZ4 Frame payload under `-gc none`.
+Frame a payload with CRC32C and parse strict JSON through a zero-copy view:
 
 ```v
 module main
 
 import base.errors
 import codec
-import codec.compress as ccomp
 import codec.json as cjson
-import codec.schema
-import kernels.bytes as kbytes
 
 fn run() ! {
 	lim := codec.Limits{
@@ -74,42 +58,9 @@ fn run() ! {
 	}
 
 	mut wire := []u8{len: 64}
-	defer {
-		unsafe { wire.free() }
-	}
-	payload := [u8(`o`), `k`, `!`]
-	defer {
-		unsafe { payload.free() }
-	}
-	n := codec.encode_frame_into(mut wire, payload, .crc32c, lim)!
+	n := codec.encode_frame_into(mut wire, 'ok!'.bytes(), .crc32c, lim)!
 	frame, consumed := codec.decode_frame(wire[..n], .crc32c, lim)!
 	assert consumed == n && frame.checksum_verified && frame.payload.len == 3
-
-	fields := [
-		schema.FieldSpec{
-			id:          1
-			name:        'sensor_id'
-			kind:        .u64_t
-			requirement: .required
-		},
-		schema.FieldSpec{
-			id:          2
-			name:        'reading'
-			kind:        .f64_t
-			requirement: .required
-		},
-	]
-	defer {
-		unsafe { fields.free() }
-	}
-	mut s := schema.new_schema('Reading', schema.SchemaVersion{ major: 1 }, fields, schema.SchemaLimits{
-		max_fields:     32
-		max_name_bytes: 64
-	})!
-	defer {
-		s.destroy()
-	}
-	_ = s.fingerprint()!
 
 	jlim := cjson.JsonLimits{
 		max_bytes:        4096
@@ -118,35 +69,13 @@ fn run() ! {
 		max_string_bytes: 256
 		max_members:      64
 	}
-	raw_json := '{"sensor_id":42,"reading":19.5}'.bytes()
-	defer {
-		unsafe { raw_json.free() }
-	}
-	mut doc := cjson.parse(raw_json, jlim, .reject)!
+	mut doc := cjson.parse('{"sensor_id":42,"reading":19.5}'.bytes(), jlim, .reject)!
 	defer {
 		doc.destroy()
 	}
 	root := doc.root()!
 	sid := root.get('sensor_id') or { return error('missing sensor_id') }
 	assert sid.as_i64()! == 42
-
-	clim := ccomp.Limits{
-		max_input_bytes:       4096
-		max_output_bytes:      4096
-		max_expansion_ratio:   100
-		min_ratio_check_bytes: 64
-		max_memory_bytes:      65536
-		max_dictionary_bytes:  4096
-	}
-	mut compressed := ccomp.encode(raw_json, .lz4_frame, .fast, clim)!
-	defer {
-		compressed.destroy()
-	}
-	mut restored := ccomp.decode(compressed.bytes(), .lz4_frame, clim)!
-	defer {
-		restored.destroy()
-	}
-	assert kbytes.equal_bytes(restored.bytes(), raw_json)
 }
 
 fn main() {
@@ -158,86 +87,74 @@ fn main() {
 }
 ```
 
-See the [runnable example](examples/basic/main.v) for a full 7-module
-walkthrough covering binary framing, schema evolution, strict JSON, Protobuf
-and CBOR codecs, Unicode grapheme/normalization, LZ4 dictionary compression,
-and C ABI interop.
+See [`examples/basic/main.v`](examples/basic/main.v) for all 7 modules (schemas,
+Protobuf/CBOR, Unicode graphemes, LZ4 dictionaries, and C ABI interop, verified
+leak-free under `-gc none` with `make lsan`).
 
 ## Modules
 
-Root module `codec.v` (`import codec`) exposes `codec.version` and core binary
-framing alongside six symmetric submodules covering the 7 V6 `codec` surfaces:
+| Module | Import | Summary |
+| :--- | :--- | :--- |
+| [Codec](docs/modules/codec.md) | `import codec` | Bounded `Reader`/`Writer`, `Endianness`, `Limits`, canonical LEB128/ZigZag varints, CRC32C `FrameView`/`OwnedFrame` |
+| [Schema](docs/modules/schema.md) | `import codec.schema` | `Schema`, compile-time `of[T]`, SHA-256 `fingerprint()`, compatibility checks, and `SchemaDiff` |
+| [JSON](docs/modules/json.md) | `import codec.json` *(alias `as cjson` alongside `x.json2`)* | Strict RFC 8259 `Tokenizer`, zero-copy `JsonView`, duplicate-key policies, schema validation, canonical `Encoder` |
+| [Schema Codec](docs/modules/schema_codec.md) | `import codec.schema_codec` | Compiles `codec.schema.Schema` into Protobuf wire and RFC 8949 §4.2 CBOR codecs, unknown-field policies, `Migration` |
+| [Text](docs/modules/text.md) | `import codec.text` | Pinned Unicode 16.0.0 `TextView`, UAX #29 `GraphemeIter`, UAX #15 normalization, locale-aware comparison |
+| [Compress](docs/modules/compress.md) | `import codec.compress` *(alias `as ccomp` alongside vlib `compress`)* | Pure-V DEFLATE, zlib, gzip, LZ4 Frame v1.6.1 (+ `Dictionary`), Snappy Framing, streaming `Decoder`, anti-zip-bomb `Limits` |
+| [Interop](docs/modules/interop.md) | `import codec.interop` | C header (`interop/codec_abi.h`), `AbiVersion` negotiation, `CAbiLayout`, `ForeignBuffer`, `ForeignHandle`, `CallFrame` |
 
-| Module | Import | Use it for |
-| --- | --- | --- |
-| [Codec](docs/modules/codec.md) | `import codec` | Bounded binary `Reader`/`Writer`, explicit `Endianness` & `Limits`, canonical LEB128/ZigZag varints, CRC32C-verified binary `Frame` |
-| [Schema](docs/modules/schema.md) | `import codec.schema` | Authoritative `Schema`, compile-time `of[T]`, order-independent SHA-256 `fingerprint()`, directional compatibility & `SchemaDiff` |
-| [JSON](docs/modules/json.md) | `import codec.json` *(alias `as cjson` alongside `x.json2`)* | Strict RFC 8259 incremental `Tokenizer`, zero-copy structural `JsonView`, decoded-key duplicate policies, schema validation, canonical `Encoder` |
-| [Schema Codec](docs/modules/schema_codec.md) | `import codec.schema_codec` | V6 `codec.schema` adapter: compiles canonical `codec.schema.Schema` into Protobuf binary wire & RFC 8949 §4.2 CBOR codecs, unknown-field policies, explicit `Migration` |
-| [Text](docs/modules/text.md) | `import codec.text` | Pinned Unicode 16.0.0 `TextView` with char-boundary slicing, UAX #29 `GraphemeIter` (GB1–GB13 incl. GB9c), full UCD 16.0.0 UAX #15 normalization, explicit `Locale` comparison |
-| [Compress](docs/modules/compress.md) | `import codec.compress` *(alias `as ccomp` alongside vlib `compress`)* | Leak-free pure-V RFC 1951 DEFLATE, RFC 1950 zlib, RFC 1952 gzip, LZ4 Frame v1.6.1 (+ prefix `Dictionary`), Snappy Framing, streaming `Decoder` with `finish()`, anti-zip-bomb `Limits` & live `base.resources.Budget` leases |
-| [Interop](docs/modules/interop.md) | `import codec.interop` | Normative C header (`interop/codec_abi.h`), `AbiVersion` negotiation, schema-derived `CAbiLayout`, matching-allocator `ForeignBuffer`, trust-acknowledged `ForeignHandle`, zero-unwind `CallFrame` marshalling |
-
-`columnar` and `query` are intentionally out of scope and live in
-`radoxv/query`.
+Columnar batches and queries live in `radoxv/query`.
 
 ## Documentation
 
-- [Architecture and acyclic DAG](docs/architecture.md) · [API design standard](docs/api-design.md)
-- [Ownership, lifetime (`-gc none`), and error atomicity](docs/ownership-lifetime.md) · [Mathematical laws](docs/laws.md)
-- [DRIFT contracts](docs/contract.md) · [Testing strategy](docs/testing.md) · [Governance](docs/governance.md) · [Evidence](docs/evidence.md)
-- [Release checklist](docs/release.md)
+- [Architecture & Import DAG](docs/architecture.md) · [API Design](docs/api-design.md)
+- [Ownership & Lifetime (`-gc none`)](docs/ownership-lifetime.md) · [Mathematical Laws](docs/laws.md)
+- [Behaviour Contracts (DRIFT)](docs/contract.md) · [Testing](docs/testing.md) · [Governance](docs/governance.md) · [Evidence](docs/evidence.md) · [Release Checklist](docs/release.md)
 
 ## Verification & Development
 
-Verified baseline: **V 0.5.3** ([`.v-version`](.v-version),
-[`tools/v-commit`](tools/v-commit)), **`vlint` 0.3.0 or newer** (semantic policy in
-[`vlint.toml`](vlint.toml)), and
-**DRIFT 0.14.1** ([`tools/drift/revision`](tools/drift/revision),
-7 contracts / 70 cases). Install `radoxv/base` (`v0.2.2`), `radoxv/memory`
-(`v0.1.0`), and `radoxv/kernels` (`v0.2.0`) in `~/.vmodules` or check them out
-as siblings named `base`, `memory`, and `kernels`.
+Pins live in [`.v-version`](.v-version), [`tools/v-commit`](tools/v-commit),
+[`vlint.toml`](vlint.toml), [`tools/drift/cli-version`](tools/drift/cli-version),
+and [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (7 contracts / 70
+cases, all owner-approved). Install `base`, `memory`, and `kernels` in
+`~/.vmodules` or as sibling checkouts.
 
 ```sh
-export V_C_ERROR_BUG_REPORT_DISABLED=1
-make check   # full gate: imports, docs, ext-probe, fmt, vet, test, lsan, tsan, lint, drift, provenance
-make package # reproducible source archive and SHA256SUMS in .build/dist
+V_C_ERROR_BUG_REPORT_DISABLED=1 make check   # full local verification gate
+make package                                  # reproducible source archive and SHA256SUMS in .build/dist
 ```
 
 <details>
 <summary>Individual verification targets</summary>
 
 ```sh
-make check-imports     # enforce acyclic DAG and strict base + memory + kernels + vlib allow-list
-make check-docs        # verify version parity, Markdown links, DRIFT counts, and Quick Start V snippet
-make ext-probe         # verify external VMODULES consumer imports (GC default and -gc none)
-make fmt               # verify V formatting across root, 6 submodules, and examples
+make check-imports     # enforce acyclic DAG and base + memory + kernels allow-list
+make check-docs        # version parity, Markdown links, DRIFT counts, Quick Start check
+make ext-probe         # external VMODULES consumer build (GC default and -gc none)
+make fmt               # check V formatting
 make vet               # reject any v vet diagnostic
 make test              # run all 14 unit/law suites + example (GC default)
-make lsan              # run all test suites + example under -gc none + ASan/LSan/UBSan (0 leaks)
-make tsan              # run concurrent immutable-reader suites under -gc none + ThreadSanitizer (0 races)
-make lint              # run vlint policy check (gc_none = true, v_version = 0.5.3)
+make lsan              # run suites + example under -gc none + ASan/LSan/UBSan
+make tsan              # run concurrent suites under -gc none + ThreadSanitizer
+make lint              # run vlint against vlint.toml
 make drift-check       # validate .drift/ config, profile, and 7 contracts
-make drift-gate        # execute tools/drift/tests/ bridge suite + contract mutants and run drift gate
+make drift-gate        # run bridge suite + contract mutants + drift gate
 make bridge-provenance # verify SHA-256 digests of vendored tools/drift/bridges/drift_v
 ```
 
 </details>
 
-GitHub Actions CI uses the organization-wide reusable workflow in
-[`radoxv/.github`](https://github.com/radoxv/.github) (`v-library-ci.yml`):
-docs-only PRs run fast documentation/changelog validation, while code PRs run
-Linux and Windows native tests, `ext-probe`, `lsan`, `tsan`, `vlint` (using the
-shared workflow's `latest` default),
-and `bridge-provenance` under a single `ci-gate`. The local DRIFT gate is
-separate from ordinary CI.
+Shared CI in [`radoxv/.github`](https://github.com/radoxv/.github) runs docs
+checks, native Linux/Windows tests, Linux ASan/LSan/UBSan and TSan checks,
+`vlint`, and DRIFT schema validation. The mutation-backed DRIFT gate runs
+locally and on protected releases.
 
 ## Community & Support
 
 - [Contributing](https://github.com/radoxv/.github/blob/main/CONTRIBUTING.md) · [Code of Conduct](https://github.com/radoxv/.github/blob/main/CODE_OF_CONDUCT.md)
-- [Support](https://github.com/radoxv/.github/blob/main/SUPPORT.md) · [Security Reporting](.github/SECURITY.md) · [Changelog](CHANGELOG.md)
+- [Support](https://github.com/radoxv/.github/blob/main/SUPPORT.md) · [Security reporting](.github/SECURITY.md) · [Changelog](CHANGELOG.md)
 - Sponsor development on GitHub Sponsors: [rad-ox](https://github.com/sponsors/rad-ox)
 
 ## License
 
-MIT License ([`LICENSE`](LICENSE)).
+MIT — see [`LICENSE`](LICENSE).
