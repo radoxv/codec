@@ -19,7 +19,7 @@ consistency.
    `CompatibilityDirection`, `TypeEvolutionPolicy`, `DuplicateKeyPolicy`,
    `EscapePolicy`, `KeyOrderPolicy`, `TokenKind`, `ValueKind`, `WireFormat`,
    `UnknownFieldPolicy`, `DeterminismPolicy`, `LossyPolicy`,
-   `NormalizationForm`, `CollationMode`, `Algorithm`, `Level`, `DecoderState`,
+   `UnicodeProfile`, `NormalizationForm`, `CollationMode`, `Algorithm`, `Level`, `DecoderState`,
    `AbiTag`) starts with `.unset = 0` and fails closed.
 4. **Fail-closed zero values and explicit `Limits`.** Struct zero values
    (`Limits{}`, `JsonLimits{}`, `SchemaLimits{}`, `TextLimits{}`,

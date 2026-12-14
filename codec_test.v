@@ -89,7 +89,7 @@ fn check_owned_writer_roundtrip(lim Limits) ! {
 }
 
 fn test_constants_and_policies() {
-	assert version == '0.1.1'
+	assert version == '0.2.0'
 	assert frame_header_bytes == 12
 	assert frame_checksum_bytes == 4
 	assert max_varint_bytes == 10

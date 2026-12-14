@@ -104,7 +104,7 @@ leak-free under `-gc none` with `make lsan`).
 | [Schema](docs/modules/schema.md) | `import codec.schema` | `Schema`, compile-time `of[T]`, SHA-256 `fingerprint()`, compatibility checks, and `SchemaDiff` |
 | [JSON](docs/modules/json.md) | `import codec.json` *(alias `as cjson` alongside `x.json2`)* | Strict RFC 8259 `Tokenizer`, zero-copy `JsonView`, duplicate-key policies, schema validation, canonical `Encoder` |
 | [Schema Codec](docs/modules/schema_codec.md) | `import codec.schema_codec` | Compiles `codec.schema.Schema` into Protobuf wire and RFC 8949 §4.2 CBOR codecs, unknown-field policies, `Migration` |
-| [Text](docs/modules/text.md) | `import codec.text` | Pinned Unicode 16.0.0 `TextView`, UAX #29 `GraphemeIter`, UAX #15 normalization, locale-aware comparison |
+| [Text](docs/modules/text.md) | `import codec.text` | Pinned Unicode `16.0.0` (frozen default) and `18.0.0` (`UnicodeProfile`) `TextView`, UAX #29 `GraphemeIter`, UAX #15 normalization with ASCII/`Quick_Check` fast paths, locale-aware comparison |
 | [Compress](docs/modules/compress.md) | `import codec.compress` *(alias `as ccomp` alongside vlib `compress`)* | Pure-V DEFLATE, zlib, gzip, LZ4 Frame v1.6.1 (+ `Dictionary`), Snappy Framing, streaming `Decoder`, anti-zip-bomb `Limits` |
 | [Interop](docs/modules/interop.md) | `import codec.interop` | C header (`interop/codec_abi.h`), `AbiVersion` negotiation, `CAbiLayout`, `ForeignBuffer`, `ForeignHandle`, `CallFrame` |
 
@@ -120,7 +120,7 @@ Columnar batches and queries live in `radoxv/query`.
 
 Pins live in [`.v-version`](.v-version), [`tools/v-commit`](tools/v-commit),
 [`vlint.toml`](vlint.toml), [`tools/drift/cli-version`](tools/drift/cli-version),
-and [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (7 contracts / 70
+and [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (7 contracts / 75
 cases, all owner-approved). Install `base`, `memory`, and `kernels` in
 `~/.vmodules` or as sibling checkouts.
 

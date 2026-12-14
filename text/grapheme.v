@@ -19,9 +19,10 @@ pub fn (g Grapheme) slice_of(tv TextView) !TextView {
 
 // GraphemeIter iterates over UAX #29 extended grapheme clusters with zero heap allocation.
 pub struct GraphemeIter {
-	ptr   &u8 = unsafe { nil }
-	len   int
-	valid bool
+	ptr     &u8 = unsafe { nil }
+	len     int
+	valid   bool
+	profile UnicodeProfile = .u16_0
 mut:
 	pos int
 }
@@ -44,7 +45,7 @@ enum GcbKind {
 }
 
 @[inline]
-fn gcb_of(cp u32) GcbKind {
+fn gcb_of(cp u32, profile UnicodeProfile) GcbKind {
 	if cp == 0x000d {
 		return .cr
 	}
@@ -57,13 +58,13 @@ fn gcb_of(cp u32) GcbKind {
 	if cp >= 0x1f1e6 && cp <= 0x1f1ff {
 		return .ri
 	}
-	if ucd_is_hangul_l(cp) {
+	if ucd_is_hangul_l_for(cp, profile) {
 		return .hangul_l
 	}
-	if ucd_is_hangul_v(cp) {
+	if ucd_is_hangul_v_for(cp, profile) {
 		return .hangul_v
 	}
-	if ucd_is_hangul_t(cp) {
+	if ucd_is_hangul_t_for(cp, profile) {
 		return .hangul_t
 	}
 	if cp >= 0xac00 && cp <= 0xd7a3 {
@@ -72,16 +73,16 @@ fn gcb_of(cp u32) GcbKind {
 		}
 		return .hangul_lvt
 	}
-	if ucd_is_control(cp) {
+	if ucd_is_control_for(cp, profile) {
 		return .control
 	}
-	if ucd_is_extend(cp) {
+	if ucd_is_extend_for(cp, profile) {
 		return .extend
 	}
-	if ucd_is_spacing_mark(cp) {
+	if ucd_is_spacing_mark_for(cp, profile) {
 		return .spacing_mark
 	}
-	if ucd_is_prepend(cp) {
+	if ucd_is_prepend_for(cp, profile) {
 		return .prepend
 	}
 	return .other
@@ -89,9 +90,12 @@ fn gcb_of(cp u32) GcbKind {
 
 // next returns the next UAX #29 extended grapheme cluster or none when exhausted.
 pub fn (mut it GraphemeIter) next() ?Grapheme {
-	if !it.valid || it.pos >= it.len || it.ptr == unsafe { nil } {
+	if !it.valid || it.pos >= it.len || it.ptr == unsafe { nil }
+		|| (it.profile != .u16_0 && it.profile != .u18_0) {
 		return none
 	}
+	profile := it.profile
+	is_u18 := profile == .u18_0
 	start := it.pos
 	first_cp, first_n := utf8_decode_at(it.ptr, it.len, start)
 	if first_n <= 0 {
@@ -99,12 +103,26 @@ pub fn (mut it GraphemeIter) next() ?Grapheme {
 	}
 	mut cur_pos := start + first_n
 	mut prev_cp := first_cp
-	mut prev_gcb := gcb_of(first_cp)
+	mut prev_gcb := gcb_of(first_cp, profile)
 
 	// GB11 state: 0=none, 1=ExtPic Extend*, 2=ExtPic Extend* ZWJ
-	mut extpic_state := if ucd_is_extended_pictographic(first_cp) { 1 } else { 0 }
-	// GB9c state: 0=none, 1=Consonant (Extend|Linker)*, 2=Consonant ... Linker ...
-	mut incb_state := if ucd_is_incb_consonant(first_cp) { 1 } else { 0 }
+	mut extpic_state := if ucd_is_extended_pictographic_for(first_cp, profile) { 1 } else { 0 }
+	// GB9c state:
+	// - u16_0 (UAX #29 16.0.0): 0=none, 1=Consonant [Extend|Linker]*, 2=Consonant ... Linker [Extend|Linker]*
+	// - u18_0 (UAX #29 18.0.0): 0=none, 2=Linker Extend*
+	mut incb_state := if is_u18 {
+		if ucd_is_incb_linker_for(first_cp, profile) {
+			2
+		} else {
+			0
+		}
+	} else {
+		if ucd_is_incb_consonant_for(first_cp, profile) {
+			1
+		} else {
+			0
+		}
+	}
 	// GB12/13 state: true when an odd number of consecutive RIs have been consumed in this cluster.
 	mut ri_odd := prev_gcb == .ri
 
@@ -113,7 +131,7 @@ pub fn (mut it GraphemeIter) next() ?Grapheme {
 		if next_n <= 0 {
 			break
 		}
-		next_gcb := gcb_of(next_cp)
+		next_gcb := gcb_of(next_cp, profile)
 
 		// GB3: CR x LF
 		if prev_gcb == .cr && next_gcb == .lf {
@@ -155,10 +173,11 @@ pub fn (mut it GraphemeIter) next() ?Grapheme {
 		} else if prev_gcb == .prepend {
 			// GB9b: Prepend x
 			join = true
-		} else if incb_state == 2 && ucd_is_incb_consonant(next_cp) {
-			// GB9c: InCB=Consonant [Extend|Linker]* Linker [Extend|Linker]* x InCB=Consonant
+		} else if incb_state == 2 && ucd_is_incb_consonant_for(next_cp, profile) {
+			// GB9c: U16 Consonant [Extend|Linker]* Linker [Extend|Linker]* x Consonant;
+			//       U18 Linker Extend* x Consonant.
 			join = true
-		} else if extpic_state == 2 && ucd_is_extended_pictographic(next_cp) {
+		} else if extpic_state == 2 && ucd_is_extended_pictographic_for(next_cp, profile) {
 			// GB11: ExtPic Extend* ZWJ x ExtPic
 			join = true
 		} else if prev_gcb == .ri && next_gcb == .ri && ri_odd {
@@ -171,29 +190,39 @@ pub fn (mut it GraphemeIter) next() ?Grapheme {
 		}
 
 		// Update GB11 state
-		if extpic_state == 2 && ucd_is_extended_pictographic(next_cp) {
+		if extpic_state == 2 && ucd_is_extended_pictographic_for(next_cp, profile) {
 			extpic_state = 1
 		} else if extpic_state == 1 && next_gcb == .extend {
 			extpic_state = 1
 		} else if extpic_state == 1 && next_gcb == .zwj {
 			extpic_state = 2
-		} else if ucd_is_extended_pictographic(next_cp) {
+		} else if ucd_is_extended_pictographic_for(next_cp, profile) {
 			extpic_state = 1
 		} else {
 			extpic_state = 0
 		}
 
 		// Update GB9c state
-		if incb_state >= 1 && ucd_is_incb_linker(next_cp) {
-			incb_state = 2
-		} else if incb_state == 2 && ucd_is_incb_consonant(next_cp) {
-			incb_state = 1
-		} else if incb_state >= 1 && ucd_is_incb_extend(next_cp) {
-			// preserve incb_state (1 or 2) across InCB=Extend
-		} else if ucd_is_incb_consonant(next_cp) {
-			incb_state = 1
+		if is_u18 {
+			if ucd_is_incb_linker_for(next_cp, profile) {
+				incb_state = 2
+			} else if incb_state == 2 && ucd_is_incb_extend_for(next_cp, profile) {
+				incb_state = 2
+			} else {
+				incb_state = 0
+			}
 		} else {
-			incb_state = 0
+			if incb_state >= 1 && ucd_is_incb_linker_for(next_cp, profile) {
+				incb_state = 2
+			} else if incb_state == 2 && ucd_is_incb_consonant_for(next_cp, profile) {
+				incb_state = 1
+			} else if incb_state >= 1 && ucd_is_incb_extend_for(next_cp, profile) {
+				// preserve incb_state (1 or 2) across InCB=Extend
+			} else if ucd_is_incb_consonant_for(next_cp, profile) {
+				incb_state = 1
+			} else {
+				incb_state = 0
+			}
 		}
 
 		// Update GB12/13 state

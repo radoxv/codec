@@ -262,7 +262,13 @@ fn run_text_demo() ! {
 		nfc.destroy()
 	}
 	nfc_view := nfc.as_view()!
-	if g_count != 4 || tv.codepoint_count() != 5 || nfc_view.codepoint_count() != 4 {
+	u18_tv := text.view('\u209D')!
+	mut u18_nfkc := text.normalize_with_profile(u18_tv, .nfkc, .u18_0, tlimits)!
+	defer {
+		u18_nfkc.destroy()
+	}
+	if g_count != 4 || tv.codepoint_count() != 5 || nfc_view.codepoint_count() != 4
+		|| u18_nfkc.as_str() != 'w' {
 		return error('text demo mismatch')
 	}
 	println('5. codec.text: ok')

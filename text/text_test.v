@@ -755,3 +755,702 @@ fn test_ucd16_normalization_conformance_regressions() {
 	// 8. Blocked composition: base + CCC 230 + CCC 230 stays uncomposed
 	assert_norm_eq('\u0065\u030A\u0301', .nfc, '\u0065\u030A\u0301', lim)
 }
+
+fn hash_u32_be(mut h bytes.Sha256Hasher, mut scratch []u8, v u32) {
+	scratch[0] = u8(v >> 24)
+	scratch[1] = u8(v >> 16)
+	scratch[2] = u8(v >> 8)
+	scratch[3] = u8(v)
+	h.update(scratch[..4])
+}
+
+fn hash_u64_be(mut h bytes.Sha256Hasher, mut scratch []u8, v u64) {
+	scratch[0] = u8(v >> 56)
+	scratch[1] = u8(v >> 48)
+	scratch[2] = u8(v >> 40)
+	scratch[3] = u8(v >> 32)
+	scratch[4] = u8(v >> 24)
+	scratch[5] = u8(v >> 16)
+	scratch[6] = u8(v >> 8)
+	scratch[7] = u8(v)
+	h.update(scratch[..8])
+}
+
+fn hash_u32_table(mut h bytes.Sha256Hasher, mut scratch []u8, tag u8, ptr &u32, n int) {
+	scratch[0] = tag
+	scratch[1] = u8(u32(n) >> 24)
+	scratch[2] = u8(u32(n) >> 16)
+	scratch[3] = u8(u32(n) >> 8)
+	scratch[4] = u8(u32(n))
+	h.update(scratch[..5])
+	for i := 0; i < n; i++ {
+		hash_u32_be(mut h, mut scratch, unsafe { ptr[i] })
+	}
+}
+
+fn hash_u64_table(mut h bytes.Sha256Hasher, mut scratch []u8, tag u8, ptr &u64, n int) {
+	scratch[0] = tag
+	scratch[1] = u8(u32(n) >> 24)
+	scratch[2] = u8(u32(n) >> 16)
+	scratch[3] = u8(u32(n) >> 8)
+	scratch[4] = u8(u32(n))
+	h.update(scratch[..5])
+	for i := 0; i < n; i++ {
+		hash_u64_be(mut h, mut scratch, unsafe { ptr[i] })
+	}
+}
+
+const ucd_table_hash_domain = 'radoxv.codec.text.ucd.v1\x00'
+
+fn compute_profile_table_hash(p UnicodeProfile) ![32]u8 {
+	ver := p.version()!
+	mut h := bytes.new_sha256()
+	mut scratch := []u8{len: 8}
+	defer {
+		unsafe { scratch.free() }
+	}
+	h.update(unsafe { ucd_table_hash_domain.str.vbytes(ucd_table_hash_domain.len) })
+	hash_u32_be(mut h, mut scratch, u32(ver.len))
+	h.update(unsafe { ver.str.vbytes(ver.len) })
+	scratch[0] = if p == .u18_0 { u8(2) } else { u8(1) }
+	h.update(scratch[..1])
+
+	hash_u32_table(mut h, mut scratch, 1, unsafe { &u32(&ucd_ccc_table[0]) }, ucd_ccc_table.len)
+	hash_u32_table(mut h, mut scratch, 2, unsafe { &u32(&ucd_canon_keys[0]) }, ucd_canon_keys.len)
+	hash_u32_table(mut h, mut scratch, 3, unsafe { &u32(&ucd_canon_meta[0]) }, ucd_canon_meta.len)
+	hash_u32_table(mut h, mut scratch, 4, unsafe { &u32(&ucd_canon_pool[0]) }, ucd_canon_pool.len)
+	hash_u32_table(mut h, mut scratch, 5, unsafe { &u32(&ucd_compat_keys[0]) }, ucd_compat_keys.len)
+	hash_u32_table(mut h, mut scratch, 6, unsafe { &u32(&ucd_compat_meta[0]) }, ucd_compat_meta.len)
+	hash_u32_table(mut h, mut scratch, 7, unsafe { &u32(&ucd_compat_pool[0]) }, ucd_compat_pool.len)
+	hash_u64_table(mut h, mut scratch, 8, unsafe { &u64(&ucd_comp_keys[0]) }, ucd_comp_keys.len)
+	hash_u32_table(mut h, mut scratch, 9, unsafe { &u32(&ucd_comp_vals[0]) }, ucd_comp_vals.len)
+	hash_u64_table(mut h, mut scratch, 10, unsafe { &u64(&ucd_extend_ranges[0]) }, ucd_extend_ranges.len)
+	hash_u64_table(mut h, mut scratch, 11, unsafe { &u64(&ucd_spacing_ranges[0]) }, ucd_spacing_ranges.len)
+	hash_u64_table(mut h, mut scratch, 12, unsafe { &u64(&ucd_control_ranges[0]) }, ucd_control_ranges.len)
+	hash_u64_table(mut h, mut scratch, 13, unsafe { &u64(&ucd_prepend_ranges[0]) }, ucd_prepend_ranges.len)
+	hash_u64_table(mut h, mut scratch, 14, unsafe { &u64(&ucd_ext_picto_ranges[0]) },
+		ucd_ext_picto_ranges.len)
+	hash_u64_table(mut h, mut scratch, 15, unsafe { &u64(&ucd_incb_cons_ranges[0]) },
+		ucd_incb_cons_ranges.len)
+	hash_u64_table(mut h, mut scratch, 16, unsafe { &u64(&ucd_incb_linker_ranges[0]) },
+		ucd_incb_linker_ranges.len)
+	hash_u64_table(mut h, mut scratch, 17, unsafe { &u64(&ucd_incb_extend_ranges[0]) },
+		ucd_incb_extend_ranges.len)
+	hash_u64_table(mut h, mut scratch, 18, unsafe { &u64(&ucd_hangul_l_ranges[0]) },
+		ucd_hangul_l_ranges.len)
+	hash_u64_table(mut h, mut scratch, 19, unsafe { &u64(&ucd_hangul_v_ranges[0]) },
+		ucd_hangul_v_ranges.len)
+	hash_u64_table(mut h, mut scratch, 20, unsafe { &u64(&ucd_hangul_t_ranges[0]) },
+		ucd_hangul_t_ranges.len)
+	hash_u64_table(mut h, mut scratch, 21, unsafe { &u64(&ucd_nfd_qc_not_yes_ranges[0]) },
+		ucd_nfd_qc_not_yes_ranges.len)
+	hash_u64_table(mut h, mut scratch, 22, unsafe { &u64(&ucd_nfc_qc_not_yes_ranges[0]) },
+		ucd_nfc_qc_not_yes_ranges.len)
+	hash_u64_table(mut h, mut scratch, 23, unsafe { &u64(&ucd_nfkd_qc_not_yes_ranges[0]) },
+		ucd_nfkd_qc_not_yes_ranges.len)
+	hash_u64_table(mut h, mut scratch, 24, unsafe { &u64(&ucd_nfkc_qc_not_yes_ranges[0]) },
+		ucd_nfkc_qc_not_yes_ranges.len)
+	hash_u64_table(mut h, mut scratch, 25, unsafe { &u64(&ucd_mark_ranges[0]) }, ucd_mark_ranges.len)
+
+	if p == .u18_0 {
+		hash_u32_table(mut h, mut scratch, 101, unsafe { &u32(&ucd_u18_ccc_overrides[0]) },
+			ucd_u18_ccc_overrides.len)
+		hash_u32_table(mut h, mut scratch, 102, unsafe { &u32(&ucd_u18_compat_keys[0]) },
+			ucd_u18_compat_keys.len)
+		hash_u32_table(mut h, mut scratch, 103, unsafe { &u32(&ucd_u18_compat_meta[0]) },
+			ucd_u18_compat_meta.len)
+		hash_u32_table(mut h, mut scratch, 104, unsafe { &u32(&ucd_u18_compat_pool[0]) },
+			ucd_u18_compat_pool.len)
+		hash_u64_table(mut h, mut scratch, 105, unsafe { &u64(&ucd_u18_extend_overrides[0]) },
+			ucd_u18_extend_overrides.len)
+		hash_u64_table(mut h, mut scratch, 106, unsafe { &u64(&ucd_u18_spacing_overrides[0]) },
+			ucd_u18_spacing_overrides.len)
+		hash_u64_table(mut h, mut scratch, 107, unsafe { &u64(&ucd_u18_prepend_overrides[0]) },
+			ucd_u18_prepend_overrides.len)
+		hash_u64_table(mut h, mut scratch, 108, unsafe { &u64(&ucd_u18_ext_picto_overrides[0]) },
+			ucd_u18_ext_picto_overrides.len)
+		hash_u64_table(mut h, mut scratch, 109, unsafe { &u64(&ucd_u18_incb_cons_overrides[0]) },
+			ucd_u18_incb_cons_overrides.len)
+		hash_u64_table(mut h, mut scratch, 110, unsafe { &u64(&ucd_u18_incb_linker_overrides[0]) },
+			ucd_u18_incb_linker_overrides.len)
+		hash_u64_table(mut h, mut scratch, 111, unsafe { &u64(&ucd_u18_incb_extend_overrides[0]) },
+			ucd_u18_incb_extend_overrides.len)
+		hash_u64_table(mut h, mut scratch, 112, unsafe { &u64(&ucd_u18_nfkd_qc_not_yes_overrides[0]) },
+			ucd_u18_nfkd_qc_not_yes_overrides.len)
+		hash_u64_table(mut h, mut scratch, 113, unsafe { &u64(&ucd_u18_nfkc_qc_not_yes_overrides[0]) },
+			ucd_u18_nfkc_qc_not_yes_overrides.len)
+		hash_u64_table(mut h, mut scratch, 114, unsafe { &u64(&ucd_u18_mark_overrides[0]) },
+			ucd_u18_mark_overrides.len)
+	}
+	return h.finalize()
+}
+
+fn check_sorted_non_overlapping_overrides(ptr &u64, n int) {
+	assert n > 0
+	mut prev_end := u32(0)
+	for i := 0; i < n; i++ {
+		v := unsafe { ptr[i] }
+		s := u32(v >> 22)
+		e := u32((v >> 1) & 0x1fffff)
+		assert s <= e
+		assert e <= 0x10ffff
+		if i > 0 {
+			assert prev_end < s
+		}
+		prev_end = e
+	}
+}
+
+fn check_sorted_u32_keys(ptr &u32, n int, shift u32) {
+	assert n > 0
+	mut prev := u32(0)
+	for i := 0; i < n; i++ {
+		k := unsafe { ptr[i] } >> shift
+		assert k <= 0x10ffff
+		if i > 0 {
+			assert prev < k
+		}
+		prev = k
+	}
+}
+
+fn count_graphemes_profile(s string, profile UnicodeProfile) int {
+	tv := view(s) or {
+		errors.destroy_error(err)
+		assert false
+		return -1
+	}
+	mut it := tv.graphemes_with_profile(profile) or {
+		errors.destroy_error(err)
+		assert false
+		return -1
+	}
+	mut n := 0
+	for _ in it {
+		n++
+	}
+	return n
+}
+
+fn check_is_mark(p UnicodeProfile, cp u32, expected bool) {
+	got := p.is_combining_mark(cp) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert got == expected
+}
+
+fn test_unicode_profiles_and_table_hashes() {
+	// .unset fails closed on every profile-aware entrypoint
+	unset := UnicodeProfile.unset
+	if _ := unset.validate() {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	if _ := unset.version() {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	if _ := unset.table_hash() {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	if _ := unset.table_hash_hex() {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	if _ := unset.combining_class(0x0301) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	if _ := unset.is_combining_mark(0x0301) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+
+	tv := view('abc') or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	lim := TextLimits{
+		max_output_bytes:  64
+		max_combining_run: 8
+	}
+	if mut o := normalize_with_profile(tv, .nfc, .unset, lim) {
+		o.destroy()
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	mut dst := [u8(0xcc), 0xcc, 0xcc, 0xcc]
+	defer {
+		unsafe { dst.free() }
+	}
+	if _ := normalize_into_with_profile(tv, .nfc, .unset, mut dst, lim) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	assert dst[0] == 0xcc && dst[1] == 0xcc && dst[2] == 0xcc && dst[3] == 0xcc
+
+	if _ := tv.graphemes_with_profile(.unset) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	uninit := TextView{}
+	if _ := uninit.graphemes_with_profile(.u16_0) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_uninitialized
+		errors.destroy_error(err)
+	}
+
+	// Versions and live vs pinned SHA-256 table hashes
+	v16 := UnicodeProfile.u16_0.version() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	v18 := UnicodeProfile.u18_0.version() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert v16 == '16.0.0'
+	assert v18 == '18.0.0'
+	assert unicode_version == '16.0.0'
+
+	h16 := UnicodeProfile.u16_0.table_hash() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	h18 := UnicodeProfile.u18_0.table_hash() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	live16 := compute_profile_table_hash(.u16_0) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	live18 := compute_profile_table_hash(.u18_0) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert h16 == live16
+	assert h18 == live18
+	assert h16 != h18
+
+	hex16 := UnicodeProfile.u16_0.table_hash_hex() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	hex18 := UnicodeProfile.u18_0.table_hash_hex() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert hex16.len == 64
+	assert hex18.len == 64
+	assert hex16 != hex18
+	hex_digits := '0123456789abcdef'
+	for i := 0; i < 32; i++ {
+		assert hex16[i * 2] == hex_digits[h16[i] >> 4]
+		assert hex16[i * 2 + 1] == hex_digits[h16[i] & 0x0f]
+		assert hex18[i * 2] == hex_digits[h18[i] >> 4]
+		assert hex18[i * 2 + 1] == hex_digits[h18[i] & 0x0f]
+	}
+
+	// Profile-aware CCC and General_Category=M queries
+	c16 := UnicodeProfile.u16_0.combining_class(0x05c8) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	c18 := UnicodeProfile.u18_0.combining_class(0x05c8) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert c16 == 0
+	assert c18 == 10
+	c_oob := UnicodeProfile.u18_0.combining_class(0x110000) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert c_oob == 0
+	c_sur := UnicodeProfile.u18_0.combining_class(0xd800) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert c_sur == 0
+	check_is_mark(.u16_0, 0x0301, true)
+	check_is_mark(.u18_0, 0x0301, true)
+	check_is_mark(.u16_0, 0x05c8, false)
+	check_is_mark(.u18_0, 0x05c8, true)
+	check_is_mark(.u18_0, 0x0061, false)
+	check_is_mark(.u18_0, 0x110000, false)
+}
+
+fn test_u18_override_table_invariants() {
+	check_sorted_u32_keys(unsafe { &u32(&ucd_u18_ccc_overrides[0]) }, ucd_u18_ccc_overrides.len,
+		8)
+	check_sorted_u32_keys(unsafe { &u32(&ucd_u18_compat_keys[0]) }, ucd_u18_compat_keys.len,
+		0)
+	assert ucd_u18_compat_keys.len == ucd_u18_compat_meta.len
+
+	check_sorted_non_overlapping_overrides(unsafe { &u64(&ucd_u18_extend_overrides[0]) },
+		ucd_u18_extend_overrides.len)
+	check_sorted_non_overlapping_overrides(unsafe { &u64(&ucd_u18_spacing_overrides[0]) },
+		ucd_u18_spacing_overrides.len)
+	check_sorted_non_overlapping_overrides(unsafe { &u64(&ucd_u18_prepend_overrides[0]) },
+		ucd_u18_prepend_overrides.len)
+	check_sorted_non_overlapping_overrides(unsafe { &u64(&ucd_u18_ext_picto_overrides[0]) },
+		ucd_u18_ext_picto_overrides.len)
+	check_sorted_non_overlapping_overrides(unsafe { &u64(&ucd_u18_incb_cons_overrides[0]) },
+		ucd_u18_incb_cons_overrides.len)
+	check_sorted_non_overlapping_overrides(unsafe { &u64(&ucd_u18_incb_linker_overrides[0]) },
+		ucd_u18_incb_linker_overrides.len)
+	check_sorted_non_overlapping_overrides(unsafe { &u64(&ucd_u18_incb_extend_overrides[0]) },
+		ucd_u18_incb_extend_overrides.len)
+	check_sorted_non_overlapping_overrides(unsafe { &u64(&ucd_u18_nfkd_qc_not_yes_overrides[0]) },
+		ucd_u18_nfkd_qc_not_yes_overrides.len)
+	check_sorted_non_overlapping_overrides(unsafe { &u64(&ucd_u18_nfkc_qc_not_yes_overrides[0]) },
+		ucd_u18_nfkc_qc_not_yes_overrides.len)
+	check_sorted_non_overlapping_overrides(unsafe { &u64(&ucd_u18_mark_overrides[0]) },
+		ucd_u18_mark_overrides.len)
+
+	// Explicit negative entries present and effective
+	assert ucd_lookup_range_override(unsafe { &u64(&ucd_u18_prepend_overrides[0]) }, ucd_u18_prepend_overrides.len,
+		0x11a3a) == -1
+	assert ucd_is_prepend_for(0x11a3a, .u16_0)
+	assert !ucd_is_prepend_for(0x11a3a, .u18_0)
+
+	assert ucd_lookup_range_override(unsafe { &u64(&ucd_u18_ext_picto_overrides[0]) },
+		ucd_u18_ext_picto_overrides.len, 0x2605) == -1
+	assert ucd_is_extended_pictographic_for(0x2605, .u16_0)
+	assert !ucd_is_extended_pictographic_for(0x2605, .u18_0)
+
+	assert ucd_lookup_range_override(unsafe { &u64(&ucd_u18_incb_extend_overrides[0]) },
+		ucd_u18_incb_extend_overrides.len, 0x1039) == -1
+	assert ucd_is_incb_extend_for(0x1039, .u16_0)
+	assert !ucd_is_incb_extend_for(0x1039, .u18_0)
+	assert !ucd_is_incb_linker_for(0x1039, .u16_0)
+	assert ucd_is_incb_linker_for(0x1039, .u18_0)
+}
+
+fn assert_norm_profile_eq(input string, form NormalizationForm, profile UnicodeProfile, expected string, lim TextLimits) {
+	tv := view(input) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	mut out := normalize_with_profile(tv, form, profile, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		out.destroy()
+	}
+	assert out.as_str() == expected
+}
+
+fn test_u18_normalization_and_grapheme_overrides() {
+	lim := TextLimits{
+		max_output_bytes:  4096
+		max_combining_run: 32
+	}
+	// U+209D: unchanged in U16 NFKC/NFKD, decomposes to 'w' in U18
+	assert_norm_profile_eq('\u209D', .nfkc, .u16_0, '\u209D', lim)
+	assert_norm_profile_eq('\u209D', .nfkc, .u18_0, 'w', lim)
+	assert_norm_profile_eq('\u209D', .nfkd, .u16_0, '\u209D', lim)
+	assert_norm_profile_eq('\u209D', .nfkd, .u18_0, 'w', lim)
+
+	// Recursive U18 compat decomposition: U+1D6A6 -> U+1DF95 -> U+00DF ('ß')
+	assert_norm_profile_eq('\U0001D6A6', .nfkc, .u16_0, '\U0001D6A6', lim)
+	assert_norm_profile_eq('\U0001D6A6', .nfkc, .u18_0, '\u00DF', lim)
+	assert_norm_profile_eq('\U0001D6A6', .nfkd, .u18_0, '\u00DF', lim)
+
+	// U18 CCC override: U+05C9 (CCC=21) + U+05C8 (CCC=10) reorders only under .u18_0
+	assert_norm_profile_eq('\u05C9\u05C8', .nfc, .u16_0, '\u05C9\u05C8', lim)
+	assert_norm_profile_eq('\u05C9\u05C8', .nfc, .u18_0, '\u05C8\u05C9', lim)
+	assert_norm_profile_eq('\u05C9\u05C8', .nfd, .u16_0, '\u05C9\u05C8', lim)
+	assert_norm_profile_eq('\u05C9\u05C8', .nfd, .u18_0, '\u05C8\u05C9', lim)
+
+	// U18 grapheme negative & positive overrides + UAX #29 18.0.0 GB9c
+	// 1. U+2605 ZWJ U+2605: removed from Extended_Pictographic in U18
+	assert count_graphemes_profile('\u2605\u200D\u2605', .u16_0) == 1
+	assert count_graphemes_profile('\u2605\u200D\u2605', .u18_0) == 2
+	// 2. U+11A3A 'a': removed from Prepend in U18
+	assert count_graphemes_profile('\U00011A3Aa', .u16_0) == 1
+	assert count_graphemes_profile('\U00011A3Aa', .u18_0) == 2
+	// 3. Myanmar Consonant + Virama (moved from InCB=Extend to InCB=Linker in U18) + Consonant
+	assert count_graphemes_profile('\u1000\u1039\u1000', .u16_0) == 2
+	assert count_graphemes_profile('\u1000\u1039\u1000', .u18_0) == 1
+	// 4. U18 GB9c Linker x Consonant without leading Consonant
+	assert count_graphemes_profile('\u094D\u0915', .u16_0) == 2
+	assert count_graphemes_profile('\u094D\u0915', .u18_0) == 1
+	// 5. U18 GB9c Vedic Linker + InCB=Extend + Consonant
+	assert count_graphemes_profile('\u1CF5\u0308\u0915', .u16_0) == 2
+	assert count_graphemes_profile('\u1CF5\u0308\u0915', .u18_0) == 1
+	// 6. Balinese conjunct (U18 InCB expansion)
+	assert count_graphemes_profile('\u1B05\u1B44\u1B33\u1B03', .u16_0) == 2
+	assert count_graphemes_profile('\u1B05\u1B44\u1B33\u1B03', .u18_0) == 1
+}
+
+fn test_fast_path_ascii_quick_check_and_limits() {
+	lim := TextLimits{
+		max_output_bytes:  4096
+		max_combining_run: 32
+	}
+	// Pure ASCII fast path (empty + non-empty + overlap/aliasing dst)
+	tv_empty := view('') or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	mut o_empty := normalize_with_profile(tv_empty, .nfc, .u18_0, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert o_empty.as_bytes().len == 0
+	o_empty.destroy()
+
+	mut alias_buf := [u8(`h`), `e`, `l`, `l`, `o`, `!`]
+	defer {
+		unsafe { alias_buf.free() }
+	}
+	tv_alias := view_bytes(alias_buf) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	n_alias := normalize_into_with_profile(tv_alias, .nfkc, .u18_0, mut alias_buf, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert n_alias == 6
+	assert alias_buf[0] == `h` && alias_buf[5] == `!`
+
+	// ASCII max_output_bytes rejection (30407) & dst too small (30408), error-atomic
+	tiny_lim := TextLimits{
+		max_output_bytes:  4
+		max_combining_run: 4
+	}
+	mut sentinel := [u8(0xee), 0xee, 0xee]
+	defer {
+		unsafe { sentinel.free() }
+	}
+	if _ := normalize_into_with_profile(tv_alias, .nfc, .u16_0, mut sentinel, tiny_lim) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_limit_exceeded
+		errors.destroy_error(err)
+	}
+	assert sentinel[0] == 0xee && sentinel[1] == 0xee && sentinel[2] == 0xee
+
+	if _ := normalize_into_with_profile(tv_alias, .nfc, .u16_0, mut sentinel, lim) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_buffer_too_small
+		errors.destroy_error(err)
+	}
+	assert sentinel[0] == 0xee && sentinel[1] == 0xee && sentinel[2] == 0xee
+
+	// Quick_Check == Yes fast-path predicate checks
+	tv_latin := view('Café résumé') or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert quick_check_can_bypass(tv_latin, .nfc, .u16_0, lim)
+	assert !quick_check_can_bypass(tv_latin, .nfd, .u16_0, lim)
+
+	tv_maybe := view('e\u0301') or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert !quick_check_can_bypass(tv_maybe, .nfc, .u16_0, lim)
+	assert quick_check_can_bypass(tv_maybe, .nfd, .u16_0, lim)
+
+	// Out-of-order CCC must NOT bypass even when all CPs have NFD_QC == Yes
+	tv_unordered := view('a\u0301\u0323') or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert !quick_check_can_bypass(tv_unordered, .nfd, .u16_0, lim)
+
+	// Profile-sensitive Quick_Check: U+209D is NFKC_QC==Yes in U16, No in U18
+	tv_209d := view('\u209D') or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert quick_check_can_bypass(tv_209d, .nfkc, .u16_0, lim)
+	assert !quick_check_can_bypass(tv_209d, .nfkc, .u18_0, lim)
+
+	// Tight limits parity: U+1FA7 (NFC_QC==Yes, 3B UTF-8, canonically decomposes to 4 CPs / 3 marks)
+	tv_1fa7 := view('\u1FA7') or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	lim_run2 := TextLimits{
+		max_output_bytes:  64
+		max_combining_run: 2
+	}
+	assert !quick_check_can_bypass(tv_1fa7, .nfc, .u16_0, lim_run2)
+	if mut bad := normalize_with_profile(tv_1fa7, .nfc, .u16_0, lim_run2) {
+		bad.destroy()
+		assert false
+	} else {
+		assert errors.code_of(err) == err_combining_run_exceeded
+		errors.destroy_error(err)
+	}
+	lim_bytes3 := TextLimits{
+		max_output_bytes:  3
+		max_combining_run: 32
+	}
+	assert !quick_check_can_bypass(tv_1fa7, .nfc, .u16_0, lim_bytes3)
+	if mut bad := normalize_with_profile(tv_1fa7, .nfc, .u16_0, lim_bytes3) {
+		bad.destroy()
+		assert false
+	} else {
+		assert errors.code_of(err) == err_limit_exceeded
+		errors.destroy_error(err)
+	}
+
+	// Input length > max_output_bytes but normalized NFC output fits (3B 'e\u0301' -> 2B '\u00e9')
+	lim_bytes2 := TextLimits{
+		max_output_bytes:  2
+		max_combining_run: 4
+	}
+	mut ok2 := normalize_with_profile(tv_maybe, .nfc, .u16_0, lim_bytes2) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert ok2.as_str() == '\u00e9'
+	ok2.destroy()
+
+	// Monotonic combining-run > max_combining_run must still return 30410 (not 30407)
+	tv_5marks := view('a\u0316\u0317\u0318\u0319\u031A') or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	lim_prec := TextLimits{
+		max_output_bytes:  8
+		max_combining_run: 4
+	}
+	if mut bad := normalize_with_profile(tv_5marks, .nfd, .u16_0, lim_prec) {
+		bad.destroy()
+		assert false
+	} else {
+		assert errors.code_of(err) == err_combining_run_exceeded
+		errors.destroy_error(err)
+	}
+}
+
+fn concurrent_text_worker(tid int) int {
+	lim := TextLimits{
+		max_output_bytes:  256
+		max_combining_run: 32
+	}
+	profile := if (tid & 1) == 0 { UnicodeProfile.u16_0 } else { UnicodeProfile.u18_0 }
+	tv_ascii := view('The quick brown fox 0123456789') or {
+		errors.destroy_error(err)
+		return 1
+	}
+	tv_mix := view('Café \u209D \u05C9\u05C8 \u1000\u1039\u1000 \u2605\u200D\u2605') or {
+		errors.destroy_error(err)
+		return 2
+	}
+	mut dst := []u8{len: 256}
+	defer {
+		unsafe { dst.free() }
+	}
+	for _ in 0 .. 200 {
+		h := profile.table_hash() or {
+			errors.destroy_error(err)
+			return 3
+		}
+		if h[0] == 0 && h[1] == 0 {
+			return 4
+		}
+		n1 := normalize_into_with_profile(tv_ascii, .nfc, profile, mut dst, lim) or {
+			errors.destroy_error(err)
+			return 5
+		}
+		if n1 != tv_ascii.byte_len() {
+			return 6
+		}
+		mut o := normalize_with_profile(tv_mix, .nfkc, profile, lim) or {
+			errors.destroy_error(err)
+			return 7
+		}
+		o.destroy()
+		mut git := tv_mix.graphemes_with_profile(profile) or {
+			errors.destroy_error(err)
+			return 8
+		}
+		mut gc := 0
+		for _ in git {
+			gc++
+		}
+		if gc <= 0 {
+			return 9
+		}
+		ccc := profile.combining_class(0x05c8) or {
+			errors.destroy_error(err)
+			return 10
+		}
+		if (profile == .u16_0 && ccc != 0) || (profile == .u18_0 && ccc != 10) {
+			return 11
+		}
+	}
+	return 0
+}
+
+fn test_concurrent_profile_reads_tsan() {
+	mut threads := []thread int{cap: 4}
+	defer {
+		unsafe { threads.free() }
+	}
+	for i := 0; i < 4; i++ {
+		threads << spawn concurrent_text_worker(i)
+	}
+	for t in threads {
+		rc := t.wait()
+		assert rc == 0
+	}
+}
