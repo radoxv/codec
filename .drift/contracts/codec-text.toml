@@ -164,7 +164,7 @@ then.bool_secondary = true
 then.text_output = "30407|30410|30408"
 
 [approval]
-behavior_ref = "dr2b:87acd68b2064"
+behavior_ref = "dr2b:2f0b1f5bb3f6"
 assurance_ref = "dr2a:efc744a65e8d"
 by = "Lukasz Radkiewicz"
-at = 2026-12-10T23:41:04Z
+at = 2026-12-14T23:19:54Z
