@@ -1,6 +1,6 @@
 drift = "0.3"
 id = "codec-text"
-intent = "Verify strict UTF-8 TextView validation, out-of-bounds vs mid-codepoint slicing, UAX #29 extended grapheme segmentation (GB1-GB13 including GB9c Indic, Hangul, flags, ZWJ emoji), complete UCD 16.0.0 UAX #15 normalization (.nfc/.nfd/.nfkc/.nfkd) golden bytes and idempotence, combining-run cap, explicit Locale Turkic vs ASCII comparison, and confusable non-equivalence pinned to Unicode 16.0.0 in module codec.text."
+intent = "Verify strict UTF-8 TextView validation, out-of-bounds vs mid-codepoint slicing, UAX #29 extended grapheme segmentation (GB1-GB13 including GB9c Indic, Hangul, flags, ZWJ emoji), complete UAX #15 normalization (.nfc/.nfd/.nfkc/.nfkd) golden bytes, idempotence, ASCII/Quick_Check fast-path parity, explicit UnicodeProfile selection with frozen base profile and sorted negative-entry override profile table hashes, combining-run cap, explicit Locale Turkic vs ASCII comparison, and confusable non-equivalence in module codec.text."
 
 [use]
 profile = "codec-api@1"
@@ -14,7 +14,8 @@ indirect = "none"
 [bind]
 code = [
   "text/text.v", "text/utf8.v", "text/grapheme.v", "text/normalize.v", "text/locale.v",
-  "text/unicode_tables.v", "text/text_test.v", "text/text_laws_test.v",
+  "text/profiles.v", "text/unicode_tables.v", "text/unicode_u18_overrides.v",
+  "text/unicode_quick_check.v", "text/text_test.v", "text/text_laws_test.v",
 ]
 
 [cases.textview-valid-utf8-and-codepoint-count]
@@ -112,6 +113,55 @@ then.error_code = ""
 then.bool_output = true
 then.bool_secondary = false
 then.text_output = "30401|30409"
+
+[cases.profile-unset-rejected]
+at = ["unit"]
+writes = []
+when.operation = "profile_unset_rejected"
+then.ok = false
+then.error_code = "30401"
+then.category = "invalid_input"
+then.bool_output = true
+then.text_output = "30401|30401|30401|30401"
+
+[cases.profile-u16-u18-versions-and-distinct-table-hashes]
+at = ["unit"]
+writes = []
+when.operation = "profile_hashes"
+then.ok = true
+then.error_code = ""
+then.int_output = 64
+then.bool_output = true
+then.bool_secondary = true
+then.text_output = "16.0.0|18.0.0"
+
+[cases.profile-u18-compat-and-ccc-overrides]
+at = ["unit"]
+writes = ["out"]
+when.operation = "profile_u18_normalize_diff"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.text_output = "e2829d:77|f09d9aa6:c39f|d789d788:d788d789"
+
+[cases.profile-u18-negative-grapheme-overrides-and-gb9c]
+at = ["unit"]
+writes = []
+when.operation = "profile_u18_grapheme_overrides"
+then.ok = true
+then.error_code = ""
+then.int_output = 4
+then.text_output = "1,1,2,2|2,2,1,1"
+
+[cases.normalize-fast-path-ascii-and-quick-check-parity]
+at = ["unit"]
+writes = ["out"]
+when.operation = "normalize_fast_path_parity"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = true
+then.text_output = "30407|30410|30408"
 
 [approval]
 behavior_ref = "dr2b:87acd68b2064"

@@ -1,6 +1,7 @@
-// Module text provides pinned Unicode 16.0.0 text primitives: strictly validated
-// UTF-8 TextView, codepoint and UAX #29 extended grapheme cluster iteration,
-// complete UCD 16.0.0 UAX #15 normalization, and explicit Locale comparison.
+// Module text provides pinned Unicode text primitives (frozen 16.0.0 default and
+// explicit 18.0.0 profile via override tables): strictly validated UTF-8 TextView,
+// codepoint and UAX #29 extended grapheme cluster iteration, complete UAX #15
+// normalization with ASCII and Quick_Check fast paths, and explicit Locale comparison.
 module text
 
 import base.errors
@@ -219,13 +220,30 @@ pub fn (tv TextView) codepoints() CodepointIter {
 	}
 }
 
-// graphemes returns an iterator over UAX #29 extended grapheme clusters.
+// graphemes returns an iterator over UAX #29 extended grapheme clusters using the frozen 16.0.0 profile.
 pub fn (tv TextView) graphemes() GraphemeIter {
 	return GraphemeIter{
-		ptr:   tv.ptr
-		len:   tv.len
-		valid: tv.valid
-		pos:   0
+		ptr:     tv.ptr
+		len:     tv.len
+		valid:   tv.valid
+		profile: .u16_0
+		pos:     0
+	}
+}
+
+// graphemes_with_profile returns an iterator over UAX #29 extended grapheme clusters
+// under the explicitly selected UnicodeProfile. Fails closed on uninitialized view or .unset profile.
+pub fn (tv TextView) graphemes_with_profile(profile UnicodeProfile) !GraphemeIter {
+	if !tv.valid {
+		return errors.new_literal(err_uninitialized, .invalid_input, 'text view is uninitialized')
+	}
+	profile.validate()!
+	return GraphemeIter{
+		ptr:     tv.ptr
+		len:     tv.len
+		valid:   true
+		profile: profile
+		pos:     0
 	}
 }
 

@@ -1,7 +1,7 @@
 # AGENTS.md — radoxv/codec
 
 Explicit-policy V library for authoritative schemas, bounded binary framing,
-strict RFC 8259 JSON, Protobuf/CBOR schema codecs, pinned Unicode 16.0.0 text,
+strict RFC 8259 JSON, Protobuf/CBOR schema codecs, pinned Unicode 16.0.0/18.0.0 text,
 bounded streaming compression, and C ABI interop (pinned compiler in
 `.v-version` and `tools/v-commit`). `codec.v` (with `reader.v`, `writer.v`,
 `varint.v`, `frame.v`) is the root module; `schema`, `json`, `schema_codec`,

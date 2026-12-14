@@ -4,7 +4,11 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
-- Enable `vlint` 0.3.2 rules (`ffi-win-proto-conflict`, `mem-vlib-log-leak`) in `vlint.toml`.
+## 0.2.0
+
+- **`codec.text`:** add explicit `UnicodeProfile` (`.unset`, `.u16_0`, `.u18_0`) with canonical FIPS 180-4 SHA-256 `table_hash()` / `table_hash_hex()`, profile-aware `normalize_with_profile` / `normalize_into_with_profile` / `TextView.graphemes_with_profile`, and UCD property queries `combining_class(cp)` and `is_combining_mark(cp)`. Unicode 18.0.0 support uses compact sorted non-overlapping override tables (`text/unicode_u18_overrides.v`) with explicit negative entries for removals/reclassifications (`Prepend`, `Extended_Pictographic`, `InCB=Extend`), a profile-specific U18 compatibility decomposition pool, and the updated UAX #29 18.0.0 GB9c rule, while freezing `.u16_0` and legacy `normalize` / `normalize_into` / `graphemes()` / `unicode_version` bit-for-bit.
+- **`codec.text`:** add zero-allocation pure-ASCII (`kernels.bytes.is_ascii`) and UAX #15 `Quick_Check == Yes` (`text/unicode_quick_check.v`, monotonic CCC + conservative decomposed combining-run and output-byte limit guards, never bypassing `Maybe` or `No`) fast paths for both `.u16_0` and `.u18_0`, differentially verified against the full normalization pipeline and the complete official Unicode 16.0.0 (`19,965` vectors + `1,094,979` unlisted CPs; `1,093/1,093` `GraphemeBreakTest.txt`) and Unicode 18.0.0 (`20,171` vectors + `1,094,910` unlisted CPs; `853/853` `GraphemeBreakTest.txt`) conformance suites.
+- **Tooling, CI & release:** add `text/text_test.v` (concurrent multi-threaded profile reader suite) to `TSAN_TESTS` and `bridge-provenance` to `drift-gate` in `Makefile`; update `.github/workflows/ci.yml` `v_deps` to `radoxv/base@v0.2.4`, `radoxv/memory@v0.2.0`, and `radoxv/kernels@v0.3.0`; enable `attach_drift_evidence: true` in `.github/workflows/release.yml`; enable `vlint` 0.3.2 rules (`ffi-win-proto-conflict`, `mem-vlib-log-leak`) in `vlint.toml`; expand `.drift/contracts/codec-text.toml` to 15 cases (`7 contracts / 75 cases` total).
 
 ## 0.1.1 — 2026-12-11
 

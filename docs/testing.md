@@ -62,9 +62,9 @@ Run `export V_C_ERROR_BUG_REPORT_DISABLED=1` and then:
 | `make fmt` / `make vet` | Exact `v fmt -verify` formatting and zero `v vet` diagnostics. |
 | `make test` | All 14 native unit/law test suites + `examples/basic` under default GC. |
 | `make lsan` | All 14 test suites + `examples/basic` compiled and executed directly under `-gc none` + GCC ASan/LSan/UBSan (`0 leaks`). |
-| `make tsan` | Concurrent read-only suites (`schema`, `json`, `compress`) under `-gc none` + ThreadSanitizer (`0 races`). |
-| `make lint` | Semantic `vlint.toml` v2 policy check (`vlint` 0.3.0 or newer, `gc_none = true`, `v_version = "0.5.3"`). |
-| `make drift-check` / `make drift-gate` | DRIFT `0.14.1` schema validation, 7 contracts / 70 cases, and contract mutant verification. |
+| `make tsan` | Concurrent read-only suites (`schema`, `json`, `text`, `compress`) under `-gc none` + ThreadSanitizer (`0 races`). |
+| `make lint` | Semantic `vlint.toml` v2 policy check (`gc_none = true`, `v_version = "0.5.3"`). |
+| `make drift-check` / `make drift-gate` | DRIFT schema validation (`tools/drift/cli-version`), 7 contracts / 75 cases, and contract mutant verification. |
 | `make bridge-provenance` | SHA-256 verification of vendored `tools/drift/bridges/drift_v`. |
 | `make check` | Runs all targets above in sequence. |
 
