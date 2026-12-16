@@ -561,7 +561,16 @@ fn test_canonical_encoder_and_error_atomicity() {
 }
 
 fn concurrent_json_reader_worker(doc &JsonDocument) int {
-	for i := 0; i < 500; i++ {
+	lim := default_test_limits()
+	mut str_buf := []u8{len: 64}
+	mut enc_buf := []u8{len: 256}
+	defer {
+		unsafe {
+			str_buf.free()
+			enc_buf.free()
+		}
+	}
+	for i := 0; i < 200; i++ {
 		root := doc.root() or {
 			errors.destroy_error(err)
 			return 1
@@ -574,14 +583,45 @@ fn concurrent_json_reader_worker(doc &JsonDocument) int {
 		if v1 != 10 {
 			return 4
 		}
-		arr := root.get('arr') or { return 5 }
-		el := arr.at(1) or { return 6 }
-		v2 := el.as_i64() or {
+		// Escaped key lookup + unescape_string_into + raw_bytes + as_f64 + canonical encode
+		ek := root.get('ek') or { return 5 }
+		sn := ek.unescape_string_into(mut str_buf) or {
 			errors.destroy_error(err)
+			return 6
+		}
+		if sn != 4 || str_buf[0] != `h` || str_buf[3] != `i` {
 			return 7
 		}
-		if v2 != 22 {
+		rb := ek.raw_bytes() or {
+			errors.destroy_error(err)
 			return 8
+		}
+		if rb.len == 0 {
+			return 9
+		}
+		fv := root.get('flt') or { return 10 }
+		fval := fv.as_f64() or {
+			errors.destroy_error(err)
+			return 11
+		}
+		if math.f64_bits(fval) != u64(0x3ff0000000000001) {
+			return 12
+		}
+		arr := root.get('arr') or { return 13 }
+		el := arr.at(1) or { return 14 }
+		v2 := el.as_i64() or {
+			errors.destroy_error(err)
+			return 15
+		}
+		if v2 != 22 {
+			return 16
+		}
+		cn := encode_canonical_from_view_into(mut enc_buf, root, lim, .minimal) or {
+			errors.destroy_error(err)
+			return 17
+		}
+		if cn < 20 {
+			return 18
 		}
 	}
 	return 0
@@ -589,7 +629,7 @@ fn concurrent_json_reader_worker(doc &JsonDocument) int {
 
 fn test_concurrent_readonly_json_views_tsan() {
 	lim := default_test_limits()
-	raw := '{"a":10,"nested":{"x":1,"y":2},"arr":[11,22,33]}'.bytes()
+	raw := '{"a":10,"\\u0065k":"h\\n\\ti","flt":1.000000000000000112,"nested":{"x":1,"y":2},"arr":[11,22,33]}'.bytes()
 	defer {
 		unsafe { raw.free() }
 	}
@@ -980,4 +1020,290 @@ fn test_large_5000_key_object_linear_parse_and_canonical_sort() {
 	// Canonical output starts with {"k0000":0, and ends with ,"k4999":4999}
 	assert unsafe { tos(&out[0], 10) } == '{"k0000":0'
 	assert unsafe { tos(&out[written - 14], 14) } == ',"k4999":4999}'
+}
+
+fn assert_json_f64_bits(num_str string, expected_bits u64) {
+	lim := default_test_limits()
+	raw := num_str.bytes()
+	defer {
+		unsafe { raw.free() }
+	}
+	mut doc := parse(raw, lim, .reject) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		doc.destroy()
+	}
+	root := doc.root() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	got := root.as_f64() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert math.f64_bits(got) == expected_bits
+}
+
+fn assert_json_f64_overflow(num_str string) {
+	lim := default_test_limits()
+	raw := num_str.bytes()
+	defer {
+		unsafe { raw.free() }
+	}
+	mut doc := parse(raw, lim, .reject) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		doc.destroy()
+	}
+	root := doc.root() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	if _ := root.as_f64() {
+		assert false
+	} else {
+		assert err.code() == err_non_finite_float
+		errors.destroy_error(err)
+	}
+}
+
+fn test_eisel_lemire_and_exact_decimal_f64_bit_exact() {
+	// Signed zeros & huge exponents on zero
+	assert_json_f64_bits('0', u64(0x0000000000000000))
+	assert_json_f64_bits('-0', u64(0x8000000000000000))
+	assert_json_f64_bits('-0.0', u64(0x8000000000000000))
+	assert_json_f64_bits('0e999999999999', u64(0x0000000000000000))
+	assert_json_f64_bits('-0e-999999999999', u64(0x8000000000000000))
+
+	// Exact V 0.5.3 strconv.atof64 18-digit truncation regression: opposite sides of 1 + 2^-53
+	assert_json_f64_bits('1.000000000000000111', u64(0x3ff0000000000000))
+	assert_json_f64_bits('1.000000000000000112', u64(0x3ff0000000000001))
+
+	// Exact halfway ties-to-even (exercises ExactDecimal fallback!)
+	assert_json_f64_bits('1.00000000000000011102230246251565404236316680908203125', u64(0x3ff0000000000000))
+	assert_json_f64_bits('1.0000000000000001110223024625156540423631668090820312500000001',
+		u64(0x3ff0000000000001))
+	assert_json_f64_bits('1.00000000000000033306690738754696212708950042724609375', u64(0x3ff0000000000002))
+
+	// Subnormal & normal boundary transitions + 767-digit exact 2^-1075 midpoint!
+	assert_json_f64_bits('4.9406564584124654e-324', u64(0x0000000000000001))
+	assert_json_f64_bits('2.4703282292062327e-324', u64(0x0000000000000000))
+	assert_json_f64_bits('2.4703282292062328e-324', u64(0x0000000000000001))
+	assert_json_f64_bits('2.2250738585072011e-308', u64(0x000fffffffffffff))
+	assert_json_f64_bits('2.2250738585072012e-308', u64(0x0010000000000000))
+	assert_json_f64_bits('2.2250738585072014e-308', u64(0x0010000000000000))
+	assert_json_f64_bits('1e-999999999999', u64(0x0000000000000000))
+	assert_json_f64_bits('-1e-999999999999', u64(0x8000000000000000))
+	half_min_sub := '2.4703282292062327208828439643411068618252990130716238221279284125033775363510437593264991818081799618989828234772285886546332835517796989819938739800539093906315035659515570226392290858392449105184435931802849936536152500319370457678249219365623669863658480757001585769269903706311928279558551332927834338409351978015531246597263579574622766465272827220056374006485499977096599470454020828166226237857393450736339007967761930577506740176324673600968951340535537458516661134223766678604162159680461914467291840300530057530849048765391711386591646239524912623653881879636239373280423891018672348497668235089863388587925628302755995657524455507255189313690836254779186948667994968324049705821028513185451396213837722826145437693412532098591327667236328125e-324'
+	assert_json_f64_bits(half_min_sub, u64(0x0000000000000000))
+	above_half_min_sub := '2.47032822920623272088284396434110686182529901307162382212792841250337753635104375932649918180817996189898282347722858865463328355177969898199387398005390939063150356595155702263922908583924491051844359318028499365361525003193704576782492193656236698636584807570015857692699037063119282795585513329278343384093519780155312465972635795746227664652728272200563740064854999770965994704540208281662262378573934507363390079677619305775067401763246736009689513405355374585166611342237666786041621596804619144672918403005300575308490487653917113865916462395249126236538818796362393732804238910186723484976682350898633885879256283027559956575244555072551893136908362547791869486679949683240497058210285131854513962138377228261454376934125320985913276672363281251e-324'
+	assert_json_f64_bits(above_half_min_sub, u64(0x0000000000000001))
+
+	// Max finite & exact overflow threshold (309-digit halfway for max_f64)
+	assert_json_f64_bits('1.7976931348623157e308', u64(0x7fefffffffffffff))
+	assert_json_f64_bits('-1.7976931348623157e308', u64(0xffefffffffffffff))
+	assert_json_f64_bits('179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497791',
+		u64(0x7fefffffffffffff))
+	assert_json_f64_overflow('179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792')
+	assert_json_f64_overflow('1.7976931348623159e308')
+	assert_json_f64_overflow('-1e309')
+	assert_json_f64_overflow('1e99999999999999')
+
+	// Clinger / Lemire / Gay hard cases + long >19-digit decimals + over-precise exact-double renderings
+	assert_json_f64_bits('42.50', u64(0x4045400000000000))
+	assert_json_f64_bits('7.205759403792793e16', u64(0x436fffffffffffff))
+	assert_json_f64_bits('7.205759403792794e16', u64(0x4370000000000000))
+	assert_json_f64_bits('9007199254740993', u64(0x4340000000000000))
+	assert_json_f64_bits('9007199254740995', u64(0x4340000000000002))
+	assert_json_f64_bits('3.141592653589793238462643383279', u64(0x400921fb54442d18))
+	assert_json_f64_bits('0.1000000000000000055511151231257827', u64(0x3fb999999999999a))
+}
+
+fn test_f64_long_significand_exponent_cancellation() {
+	// Regressions for Adv M1: exponent saturation must scale with token length so
+	// compensating exponents on >1,000,000-digit numbers do not mis-round or spuriously overflow.
+	n_zeros := 1000005
+	lim := JsonLimits{
+		max_bytes:        u64(n_zeros + 64)
+		max_depth:        8
+		max_tokens:       16
+		max_string_bytes: 64
+		max_members:      16
+	}
+	// Case 1: 1 + 1,000,005 zeros + e-1000005 == 1.0 (0x3ff0000000000000)
+	mut buf1 := []u8{len: n_zeros + 10}
+	defer {
+		unsafe { buf1.free() }
+	}
+	buf1[0] = `1`
+	for i := 1; i <= n_zeros; i++ {
+		buf1[i] = `0`
+	}
+	exp1 := 'e-1000005'
+	for i := 0; i < exp1.len; i++ {
+		buf1[n_zeros + 1 + i] = exp1[i]
+	}
+	mut d1 := parse(buf1, lim, .reject) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		d1.destroy()
+	}
+	r1 := d1.root() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	v1 := r1.as_f64() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert math.f64_bits(v1) == u64(0x3ff0000000000000)
+
+	// Case 2: 1 + 1,000,005 zeros + e-10000000 == 0.0 (NOT 1.0!)
+	mut buf2 := []u8{len: n_zeros + 11}
+	defer {
+		unsafe { buf2.free() }
+	}
+	buf2[0] = `1`
+	for i := 1; i <= n_zeros; i++ {
+		buf2[i] = `0`
+	}
+	exp2 := 'e-10000000'
+	for i := 0; i < exp2.len; i++ {
+		buf2[n_zeros + 1 + i] = exp2[i]
+	}
+	mut d2 := parse(buf2, lim, .reject) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		d2.destroy()
+	}
+	r2 := d2.root() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	v2 := r2.as_f64() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert math.f64_bits(v2) == u64(0x0000000000000000)
+
+	// Case 3: 0. + 1,000,005 zeros + 1 + e1000006 == 1.0 (positive exponent cancellation)
+	mut buf3 := []u8{len: n_zeros + 11}
+	defer {
+		unsafe { buf3.free() }
+	}
+	buf3[0] = `0`
+	buf3[1] = `.`
+	for i := 0; i < n_zeros; i++ {
+		buf3[2 + i] = `0`
+	}
+	buf3[2 + n_zeros] = `1`
+	exp3 := 'e1000006'
+	for i := 0; i < exp3.len; i++ {
+		buf3[3 + n_zeros + i] = exp3[i]
+	}
+	mut d3 := parse(buf3, lim, .reject) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		d3.destroy()
+	}
+	r3 := d3.root() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	v3 := r3.as_f64() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert math.f64_bits(v3) == u64(0x3ff0000000000000)
+}
+
+fn test_swar_string_alignment_and_object_ht_promotion() {
+	lim := default_test_limits()
+	// Verify SWAR string scan catches control bytes & escapes at every byte alignment 0..15 in >32B strings
+	mut sbuf := []u8{len: 40}
+	defer {
+		unsafe { sbuf.free() }
+	}
+	for off := 0; off < 16; off++ {
+		sbuf[0] = `"`
+		for i := 1; i < 39; i++ {
+			sbuf[i] = `a`
+		}
+		sbuf[39] = `"`
+		sbuf[1 + off + 8] = 0x1f // unescaped control char inside SWAR 8-byte window
+		if _ := parse(sbuf, lim, .reject) {
+			assert false
+		} else {
+			assert err.code() == err_syntax
+			errors.destroy_error(err)
+		}
+		// Valid escape at same alignment
+		sbuf[1 + off + 8] = `\\`
+		sbuf[2 + off + 8] = `n`
+		mut doc := parse(sbuf, lim, .reject) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		doc.destroy()
+	}
+
+	// Verify inline (<=8) to hash-table (9+) object duplicate promotion with escaped duplicate key
+	raw_promo := '{"k1":1,"k2":2,"k3":3,"k4":4,"k5":5,"k6":6,"k7":7,"k8":8,"k9":9,"\\u006b1":99}'.bytes()
+	defer {
+		unsafe { raw_promo.free() }
+	}
+	if _ := parse(raw_promo, lim, .reject) {
+		assert false
+	} else {
+		assert err.code() == err_duplicate_key
+		errors.destroy_error(err)
+	}
+	mut doc_lw := parse(raw_promo, lim, .last_wins) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		doc_lw.destroy()
+	}
+	root := doc_lw.root() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert root.len() == 9
+	k1 := root.get('k1') or {
+		assert false
+		return
+	}
+	assert k1.as_i64() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	} == 99
 }

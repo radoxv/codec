@@ -89,7 +89,7 @@ fn check_owned_writer_roundtrip(lim Limits) ! {
 }
 
 fn test_constants_and_policies() {
-	assert version == '0.2.0'
+	assert version == '0.3.0'
 	assert frame_header_bytes == 12
 	assert frame_checksum_bytes == 4
 	assert max_varint_bytes == 10
@@ -1481,5 +1481,445 @@ fn test_storage_v010_binary_compat() {
 		errors.destroy_error(err)
 		assert false
 		return
+	}
+}
+
+fn encode_u64_vec(vals []u64) []u8 {
+	mut out := []u8{cap: vals.len * max_varint_bytes + 1}
+	mut scratch := []u8{len: max_varint_bytes}
+	defer {
+		unsafe { scratch.free() }
+	}
+	for v in vals {
+		n := encode_uvarint_into(v, mut scratch) or {
+			errors.destroy_error(err)
+			assert false
+			return out
+		}
+		for i := 0; i < n; i++ {
+			out << scratch[i]
+		}
+	}
+	return out
+}
+
+fn test_varint_batch_u64_and_u32_happy_and_boundaries() {
+	// Empty src / empty dst return (0, 0) atomically
+	mut dst64_empty := []u64{}
+	mut dst64_one := [u64(0xdeadbeef)]
+	defer {
+		unsafe { dst64_one.free() }
+	}
+	c0, b0 := decode_u64_batch_into([], mut dst64_one) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert c0 == 0 && b0 == 0 && dst64_one[0] == u64(0xdeadbeef)
+	raw_one := [u8(42)]
+	defer {
+		unsafe { raw_one.free() }
+	}
+	c1, b1 := decode_u64_batch_into(raw_one, mut dst64_empty) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert c1 == 0 && b1 == 0
+
+	// Mixed 1..10-byte u64 batch exercising 8x1B, 4x2B, 3..8B, 9B, 10B, cross-word boundaries
+	vals64 := [
+		u64(0),
+		1,
+		12,
+		34,
+		56,
+		78,
+		90,
+		127, // 8x 1-byte SWAR fast path
+		128,
+		300,
+		8192,
+		16383, // 4x 2-byte SWAR fast path
+		16384,
+		2097151, // 3-byte
+		2097152,
+		268435455, // 4-byte
+		268435456,
+		u64(max_u32), // 5-byte
+		u64(1) << 35, // 6-byte
+		u64(1) << 42, // 7-byte
+		u64(1) << 49, // 8-byte
+		u64(1) << 56, // 9-byte
+		(u64(1) << 63) - 1, // 9-byte max
+		u64(1) << 63, // 10-byte min
+		max_u64, // 10-byte max
+		7, // trailing 1-byte
+	]
+	defer {
+		unsafe { vals64.free() }
+	}
+	enc64 := encode_u64_vec(vals64)
+	defer {
+		unsafe { enc64.free() }
+	}
+	mut out64 := []u64{len: vals64.len + 4, init: u64(0x5555555555555555)}
+	defer {
+		unsafe { out64.free() }
+	}
+	n64, used64 := decode_u64_batch_into(enc64, mut out64) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert n64 == vals64.len && used64 == enc64.len
+	for i := 0; i < vals64.len; i++ {
+		assert out64[i] == vals64[i]
+	}
+	for i := vals64.len; i < out64.len; i++ {
+		assert out64[i] == u64(0x5555555555555555)
+	}
+
+	// Exact dst.len cap stops cleanly BEFORE trailing corrupt bytes!
+	mut enc64_trailing_bad := []u8{cap: enc64.len + 4}
+	defer {
+		unsafe { enc64_trailing_bad.free() }
+	}
+	for b in enc64 {
+		enc64_trailing_bad << b
+	}
+	enc64_trailing_bad << u8(0x80)
+	enc64_trailing_bad << u8(0x00) // non-canonical AFTER vals64.len valid varints
+	mut exact_dst64 := []u64{len: vals64.len}
+	defer {
+		unsafe { exact_dst64.free() }
+	}
+	ne64, ue64 := decode_u64_batch_into(enc64_trailing_bad, mut exact_dst64) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert ne64 == vals64.len && ue64 == enc64.len
+
+	// Mixed 1..5-byte u32 batch exercising 8x1B, 4x2B, 3B, 4B, 5B (including max_u32)
+	vals32_u64 := [
+		u64(0),
+		1,
+		2,
+		3,
+		4,
+		5,
+		6,
+		127,
+		128,
+		255,
+		4096,
+		16383,
+		16384,
+		2097151,
+		2097152,
+		268435455,
+		268435456,
+		u64(0x80000000),
+		u64(max_u32),
+		u64(max_u32 - 1),
+		u64(max_u32),
+		42,
+	]
+	defer {
+		unsafe { vals32_u64.free() }
+	}
+	enc32 := encode_u64_vec(vals32_u64)
+	defer {
+		unsafe { enc32.free() }
+	}
+	mut out32 := []u32{len: vals32_u64.len + 3, init: u32(0xaaaaaaaa)}
+	defer {
+		unsafe { out32.free() }
+	}
+	n32, used32 := decode_u32_batch_into(enc32, mut out32) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert n32 == vals32_u64.len && used32 == enc32.len
+	for i := 0; i < vals32_u64.len; i++ {
+		assert u64(out32[i]) == vals32_u64[i]
+	}
+	for i := vals32_u64.len; i < out32.len; i++ {
+		assert out32[i] == u32(0xaaaaaaaa)
+	}
+}
+
+fn check_batch_u64_err_atomic(src []u8, expected_code int) {
+	sentinel := u64(0xfeedfacecafebeef)
+	mut dst := []u64{len: 32, init: sentinel}
+	defer {
+		unsafe { dst.free() }
+	}
+	if _, _ := decode_u64_batch_into(src, mut dst) {
+		assert false
+	} else {
+		assert err.code() == expected_code
+		errors.destroy_error(err)
+	}
+	for v in dst {
+		assert v == sentinel
+	}
+}
+
+fn check_batch_u32_err_atomic(src []u8, expected_code int) {
+	sentinel := u32(0xdeadc0de)
+	mut dst := []u32{len: 32, init: sentinel}
+	defer {
+		unsafe { dst.free() }
+	}
+	if _, _ := decode_u32_batch_into(src, mut dst) {
+		assert false
+	} else {
+		assert err.code() == expected_code
+		errors.destroy_error(err)
+	}
+	for v in dst {
+		assert v == sentinel
+	}
+}
+
+fn test_varint_batch_errors_overlap_and_atomicity() {
+	// Prefix of 10 valid varints (past 8-byte SWAR boundary) before corrupt tail
+	mut prefix := [u8(1), 2, 3, 4, 5, 6, 7, 8, 9, 10]
+	defer {
+		unsafe { prefix.free() }
+	}
+
+	// 1. Non-canonical [0x80, 0x00] after valid prefix
+	mut nc2 := []u8{cap: 16}
+	defer {
+		unsafe { nc2.free() }
+	}
+	for b in prefix {
+		nc2 << b
+	}
+	nc2 << u8(0x80)
+	nc2 << u8(0x00)
+	check_batch_u64_err_atomic(nc2, err_non_canonical_varint)
+	check_batch_u32_err_atomic(nc2, err_non_canonical_varint)
+
+	// 2. u64 byte-10 overlong (0x00) and overflow (0x02, 0x80)
+	mut b10_nc := []u8{cap: 24}
+	mut b10_ov1 := []u8{cap: 24}
+	mut b10_ov2 := []u8{cap: 24}
+	defer {
+		unsafe {
+			b10_nc.free()
+			b10_ov1.free()
+			b10_ov2.free()
+		}
+	}
+	for b in prefix {
+		b10_nc << b
+		b10_ov1 << b
+		b10_ov2 << b
+	}
+	for _ in 0 .. 9 {
+		b10_nc << u8(0xff)
+		b10_ov1 << u8(0xff)
+		b10_ov2 << u8(0x80)
+	}
+	b10_nc << u8(0x00)
+	b10_ov1 << u8(0x02)
+	b10_ov2 << u8(0x80)
+	check_batch_u64_err_atomic(b10_nc, err_non_canonical_varint)
+	check_batch_u64_err_atomic(b10_ov1, err_varint_overflow)
+	check_batch_u64_err_atomic(b10_ov2, err_varint_overflow)
+
+	// 3. u32 byte-5 overlong (0x00) and overflow (0x10, 0x80)
+	mut b5_nc := []u8{cap: 20}
+	mut b5_ov1 := []u8{cap: 20}
+	mut b5_ov2 := []u8{cap: 20}
+	defer {
+		unsafe {
+			b5_nc.free()
+			b5_ov1.free()
+			b5_ov2.free()
+		}
+	}
+	for b in prefix {
+		b5_nc << b
+		b5_ov1 << b
+		b5_ov2 << b
+	}
+	for _ in 0 .. 4 {
+		b5_nc << u8(0x80)
+		b5_ov1 << u8(0xff)
+		b5_ov2 << u8(0x80)
+	}
+	b5_nc << u8(0x00)
+	b5_ov1 << u8(0x10)
+	b5_ov2 << u8(0x80)
+	check_batch_u32_err_atomic(b5_nc, err_non_canonical_varint)
+	check_batch_u32_err_atomic(b5_ov1, err_varint_overflow)
+	check_batch_u32_err_atomic(b5_ov2, err_varint_overflow)
+
+	// 4. Truncation mid-varint after valid prefix
+	mut trunc := []u8{cap: 16}
+	defer {
+		unsafe { trunc.free() }
+	}
+	for b in prefix {
+		trunc << b
+	}
+	trunc << u8(0x81)
+	trunc << u8(0x82)
+	check_batch_u64_err_atomic(trunc, err_unexpected_eof)
+	check_batch_u32_err_atomic(trunc, err_unexpected_eof)
+
+	// 5. Overlap between src and dst rejected atomically with err_invalid_policy
+	mut aliased64 := []u64{len: 4, init: u64(0x0102030405060708)}
+	defer {
+		unsafe { aliased64.free() }
+	}
+	src_alias64 := unsafe { (&u8(aliased64.data)).vbytes(8) }
+	if _, _ := decode_u64_batch_into(src_alias64, mut aliased64) {
+		assert false
+	} else {
+		assert err.code() == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	for v in aliased64 {
+		assert v == u64(0x0102030405060708)
+	}
+
+	mut aliased32 := []u32{len: 4, init: u32(0x01020304)}
+	defer {
+		unsafe { aliased32.free() }
+	}
+	src_alias32 := unsafe { (&u8(aliased32.data)).vbytes(8) }
+	if _, _ := decode_u32_batch_into(src_alias32, mut aliased32) {
+		assert false
+	} else {
+		assert err.code() == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	for v in aliased32 {
+		assert v == u32(0x01020304)
+	}
+}
+
+fn test_varint_batch_swar_window_alignments_and_cross_word_boundaries() {
+	// Exercise SWAR validator directly inside complete 8-byte windows (count + 8 <= max_count, n - pos >= 8)
+	// at every starting alignment 0..7, cross-word continuation, lane-0 non-canonical, and byte-5/byte-10 overflow.
+	mut nc := []u8{len: 40}
+	mut ov64 := []u8{len: 40}
+	mut nc64 := []u8{len: 40}
+	mut ov32a := []u8{len: 40}
+	mut ov32b := []u8{len: 40}
+	mut nc32 := []u8{len: 40}
+	defer {
+		unsafe {
+			nc.free()
+			ov64.free()
+			nc64.free()
+			ov32a.free()
+			ov32b.free()
+			nc32.free()
+		}
+	}
+	for align := 0; align < 8; align++ {
+		// (a) Non-canonical [0x80, 0x00] crossing/inside complete 8-byte SWAR window with trailing valid bytes
+		mut p := 0
+		for i := 0; i < align; i++ {
+			nc[p] = u8(i + 1)
+			p++
+		}
+		nc[p] = u8(0x80)
+		nc[p + 1] = u8(0x00)
+		p += 2
+		for _ in 0 .. 16 {
+			nc[p] = u8(1)
+			p++
+		}
+		check_batch_u64_err_atomic(unsafe { nc[..p] }, err_non_canonical_varint)
+		check_batch_u32_err_atomic(unsafe { nc[..p] }, err_non_canonical_varint)
+
+		// (b) u64 byte-10 overflow (0x02) and byte-10 non-canonical (0x00) spanning 2 SWAR words + trailing valid bytes
+		mut p64 := 0
+		for i := 0; i < align; i++ {
+			ov64[p64] = u8(i + 1)
+			nc64[p64] = u8(i + 1)
+			p64++
+		}
+		for _ in 0 .. 9 {
+			ov64[p64] = u8(0xff)
+			nc64[p64] = u8(0xff)
+			p64++
+		}
+		ov64[p64] = u8(0x02)
+		nc64[p64] = u8(0x00)
+		p64++
+		for _ in 0 .. 16 {
+			ov64[p64] = u8(1)
+			nc64[p64] = u8(1)
+			p64++
+		}
+		check_batch_u64_err_atomic(unsafe { ov64[..p64] }, err_varint_overflow)
+		check_batch_u64_err_atomic(unsafe { nc64[..p64] }, err_non_canonical_varint)
+
+		// (c) u32 byte-5 overflow (0x10 and 0x80) and byte-5 non-canonical (0x00) at every alignment 0..7 + trailing bytes
+		mut p32 := 0
+		for i := 0; i < align; i++ {
+			ov32a[p32] = u8(i + 1)
+			ov32b[p32] = u8(i + 1)
+			nc32[p32] = u8(i + 1)
+			p32++
+		}
+		for _ in 0 .. 4 {
+			ov32a[p32] = u8(0xff)
+			ov32b[p32] = u8(0x80)
+			nc32[p32] = u8(0x80)
+			p32++
+		}
+		ov32a[p32] = u8(0x10)
+		ov32b[p32] = u8(0x80)
+		nc32[p32] = u8(0x00)
+		p32++
+		for _ in 0 .. 16 {
+			ov32a[p32] = u8(1)
+			ov32b[p32] = u8(1)
+			nc32[p32] = u8(1)
+			p32++
+		}
+		check_batch_u32_err_atomic(unsafe { ov32a[..p32] }, err_varint_overflow)
+		check_batch_u32_err_atomic(unsafe { ov32b[..p32] }, err_varint_overflow)
+		check_batch_u32_err_atomic(unsafe { nc32[..p32] }, err_non_canonical_varint)
+	}
+
+	// Exact-cap trailing corruption: 8 valid 1-byte varints followed immediately by non-canonical [0x80, 0x00]
+	// must succeed cleanly for dst.len == 8 on BOTH u64 and u32 without inspecting trailing bytes.
+	exact_src := [u8(1), 2, 3, 4, 5, 6, 7, 8, 0x80, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0x10]
+	defer {
+		unsafe { exact_src.free() }
+	}
+	mut exact64 := []u64{len: 8}
+	mut exact32 := []u32{len: 8}
+	defer {
+		unsafe {
+			exact64.free()
+			exact32.free()
+		}
+	}
+	c64, b64 := decode_u64_batch_into(exact_src, mut exact64) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	c32, b32 := decode_u32_batch_into(exact_src, mut exact32) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert c64 == 8 && b64 == 8 && c32 == 8 && b32 == 8
+	for i := 0; i < 8; i++ {
+		assert exact64[i] == u64(i + 1) && exact32[i] == u32(i + 1)
 	}
 }

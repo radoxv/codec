@@ -1,6 +1,6 @@
 drift = "0.3"
 id = "codec-core"
-intent = "Verify explicit-endian binary Reader/Writer round-trips, canonical LEB128/ZigZag varints with byte-10 overflow and overlong rejection, Castagnoli CRC32C binary framing with golden bytes, single-bit tamper and checksum-downgrade rejection, clean EOF vs truncation distinction, pre-alloc frame caps, and in-memory error atomicity in root module codec."
+intent = "Verify explicit-endian binary Reader/Writer round-trips, canonical LEB128/ZigZag scalar and error-atomic batch varints (u64/u32) with byte-10/byte-5 overflow, overlong, and overlap rejection, Castagnoli CRC32C binary framing with golden bytes, single-bit tamper and checksum-downgrade rejection, clean EOF vs truncation distinction, pre-alloc frame caps, and in-memory error atomicity in root module codec."
 
 [use]
 profile = "codec-api@1"
@@ -110,6 +110,25 @@ then.ok = true
 then.error_code = ""
 then.bool_output = true
 then.text_output = "30004|30005|30001|30002"
+
+[cases.varint-batch-u64-and-u32-roundtrip]
+at = ["unit"]
+writes = ["out"]
+when.operation = "varint_batch_roundtrip"
+then.ok = true
+then.error_code = ""
+then.int_output = 12
+then.bool_output = true
+then.text_output = "12:41|11:19"
+
+[cases.varint-batch-malformed-error-atomic]
+at = ["unit"]
+writes = []
+when.operation = "varint_batch_malformed"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.text_output = "30008|30007|30004|30001|30008|30007|30004|30001"
 
 [approval]
 behavior_ref = "dr2b:8623c2f14450"

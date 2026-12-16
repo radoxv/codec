@@ -13,8 +13,8 @@ indirect = "none"
 
 [bind]
 code = [
-  "text/text.v", "text/utf8.v", "text/grapheme.v", "text/normalize.v", "text/locale.v",
-  "text/profiles.v", "text/unicode_tables.v", "text/unicode_u18_overrides.v",
+  "text/text.v", "text/utf8.v", "text/grapheme.v", "text/grapheme_dfa.v", "text/normalize.v",
+  "text/locale.v", "text/profiles.v", "text/unicode_tables.v", "text/unicode_u18_overrides.v",
   "text/unicode_quick_check.v", "text/text_test.v", "text/text_laws_test.v",
 ]
 

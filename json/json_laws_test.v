@@ -357,3 +357,71 @@ fn test_law_duplicate_key_policy() {
 	}
 	assert unsafe { tos(out.data, n) } == '{"k":30}'
 }
+
+fn test_law_f64_bit_exact_roundtrip_and_subnormals() {
+	lim := laws_limits()
+	mut rng := SplitMix64{
+		state: u64(0x20261216ac30f64a)
+	}
+	mut buf := []u8{len: 512}
+	defer {
+		unsafe { buf.free() }
+	}
+	// 500 seeded random finite IEEE-754 f64 bit patterns spanning normal, subnormal,
+	// extreme exponent, and negative values -> encode -> parse -> as_f64 -> exact 64 bits!
+	for i := 0; i < 500; i++ {
+		mut bits := rng.next_u64()
+		if i < 64 {
+			// Force subnormal exponent (biased exp == 0, non-zero mantissa)
+			bits = (bits & u64(0x800fffffffffffff)) | u64(1)
+		} else if i < 128 {
+			// Force near-min-normal / near-max-normal exponents (1, 2, 0x7fd, 0x7fe)
+			exp_sel := match i & 3 {
+				0 { u64(1) }
+				1 { u64(2) }
+				2 { u64(0x7fd) }
+				else { u64(0x7fe) }
+			}
+			bits = (bits & u64(0x800fffffffffffff)) | (exp_sel << 52)
+		} else if ((bits >> 52) & u64(0x7ff)) == u64(0x7ff) {
+			// Replace Inf/NaN with finite exponent
+			bits &= ~(u64(1) << 52)
+		}
+		v := math.f64_from_bits(bits)
+		mut enc := new_encoder_into(mut buf, lim, .minimal) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		enc.write_f64(v) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		enc.finish() or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		n := enc.written_len()
+		mut doc := parse(unsafe { buf[..n] }, lim, .reject) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		root := doc.root() or {
+			doc.destroy()
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		got := root.as_f64() or {
+			doc.destroy()
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		doc.destroy()
+		assert math.f64_bits(got) == bits
+	}
+}

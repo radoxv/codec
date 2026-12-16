@@ -1,6 +1,6 @@
 drift = "0.3"
 id = "codec-json"
-intent = "Verify strict RFC 8259 JSON tokenization (exact 9-token stream + EOF), structural-index JsonView decoded-key lookup, UTF-8 BOM and lone/reversed UTF-16 surrogate rejection, nesting depth caps, decoded-key duplicate policies (.reject vs .last_wins), exact integer/1e309 numeric checks, typed decode[T], schema validation, and canonical sorted-key encoding in module codec.json."
+intent = "Verify strict RFC 8259 JSON tokenization (exact 9-token stream + EOF), structural-index JsonView decoded-key lookup, UTF-8 BOM and lone/reversed UTF-16 surrogate rejection, nesting depth caps, decoded-key duplicate policies (.reject vs .last_wins), exact integer, bit-exact IEEE-754 f64 (Eisel-Lemire + exact decimal halfway/subnormal) and 1e309 numeric checks, typed decode[T], schema validation, and canonical sorted-key encoding in module codec.json."
 
 [use]
 profile = "codec-api@1"
@@ -13,8 +13,8 @@ indirect = "none"
 
 [bind]
 code = [
-  "json/json.v", "json/tokenizer.v", "json/view.v", "json/encoder.v", "json/schema_validate.v",
-  "json/json_test.v", "json/json_laws_test.v",
+  "json/json.v", "json/tokenizer.v", "json/view.v", "json/f64_parse.v", "json/encoder.v",
+  "json/schema_validate.v", "json/json_test.v", "json/json_laws_test.v",
 ]
 
 [cases.tokenizer-streams-exact-9-tokens-and-eof]
@@ -111,6 +111,15 @@ when.text_arg = "{\"z\":1,\"\\u0061\":{\"d\":4,\"b\":2}}"
 then.ok = true
 then.error_code = ""
 then.text_output = "{\"a\":{\"b\":2,\"d\":4},\"z\":1}|30214"
+
+[cases.float-f64-bit-exact-halfway-and-subnormal]
+at = ["unit"]
+writes = []
+when.operation = "float_f64_bit_exact"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.text_output = "8000000000000000|3ff0000000000000|3ff0000000000001|000fffffffffffff|0000000000000001|30214"
 
 [approval]
 behavior_ref = "dr2b:562b6e39251c"

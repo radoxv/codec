@@ -120,7 +120,7 @@ Columnar batches and queries live in `radoxv/query`.
 
 Pins live in [`.v-version`](.v-version), [`tools/v-commit`](tools/v-commit),
 [`vlint.toml`](vlint.toml), [`tools/drift/cli-version`](tools/drift/cli-version),
-and [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (7 contracts / 75
+and [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (7 contracts / 78
 cases, all owner-approved). Install `base`, `memory`, and `kernels` in
 `~/.vmodules` or as sibling checkouts.
 

@@ -12,7 +12,7 @@ cursors, canonical LEB128/ZigZag varints, and CRC32C-verified binary framing.
 ## Constants & Error Codes
 
 ```v
-pub const version = '0.2.0'
+pub const version = '0.3.0'
 pub const frame_magic = [u8(`C`), `D`, `C`, `F`]!
 pub const frame_header_bytes = 12
 pub const frame_checksum_bytes = 4
@@ -81,7 +81,7 @@ Fixed 12-byte header (little-endian), payload, and optional 4-byte Castagnoli CR
 - `new_writer_into(mut dst []u8, endian Endianness, limits Limits) !Writer`
 - `new_writer(capacity int, endian Endianness, limits Limits) !OwnedWriter` (rejects `capacity < 0` or `u64(capacity) > limits.max_frame_bytes`)
 - `(mut w Writer) write_u8..write_f64`, `write_u16_le/be..write_u64_le/be`, `write_uvarint(v u64) !`, `write_svarint(v i64) !`, `write_bytes(src []u8) !` (rejects overlapping `src`/`dst` via `memory.ranges_overlap` before writing), `write_length_prefixed(src []u8) !`, `write_utf8(s string) !`, `bytes_view() []u8`, `written_len() int`, `remaining() int`
-- `encode_uvarint_into(v u64, mut dst []u8) !int`, `decode_uvarint(src []u8) !(u64, int)`, `encode_svarint_into(v i64, mut dst []u8) !int`, `decode_svarint(src []u8) !(i64, int)`
+- `encode_uvarint_into(v u64, mut dst []u8) !int`, `decode_uvarint(src []u8) !(u64, int)`, `decode_u64_batch_into(src []u8, mut dst []u64) !(int, int)`, `decode_u32_batch_into(src []u8, mut dst []u32) !(int, int)`, `encode_svarint_into(v i64, mut dst []u8) !int`, `decode_svarint(src []u8) !(i64, int)` — batch decoders use zero-heap SWAR pre-validation and fast-path unpacking (`8x1B`, `4x2B`, branchless `9/10B`), reject overlapping `src`/`dst` with `err_invalid_policy`, stop cleanly at `dst.len` or clean EOF of `src`, enforce canonical/overflow parity (byte-10 for `u64`, byte-5 `1..0x0f` for `u32`), and leave `dst` strictly untouched on any error.
 - `encode_frame_into(mut dst []u8, payload []u8, checksum ChecksumPolicy, limits Limits) !int` (rejects overlapping `payload`/`dst` before writing)
 - `decode_frame(src []u8, checksum ChecksumPolicy, limits Limits) !(FrameView, int)`
 - `read_next_frame(mut r Reader, checksum ChecksumPolicy) !(FrameView, bool)` (`false` on clean EOF at frame boundary; error on partial/corrupt frame with cursor unchanged)

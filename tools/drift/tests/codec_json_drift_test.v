@@ -420,6 +420,41 @@ fn run_codec_json_case(mut ctx drift_v.DriftContext, case_id string) ! {
 				nan_code.free()
 			}
 		}
+		'float_f64_bit_exact' {
+			arr_raw := '[-0.0,1.000000000000000111,1.000000000000000112,2.2250738585072011e-308,4.9406564584124654e-324,1.7976931348623159e308,1.00000000000000011102230246251565404236316680908203125]'.bytes()
+			defer {
+				unsafe { arr_raw.free() }
+			}
+			mut doc := parse_doc_ptr(arr_raw, lim, .reject)!
+			defer {
+				free_doc_ptr(mut doc)
+			}
+			root := doc.root()!
+			v0 := root.at(0) or { return error('missing 0') }
+			v1 := root.at(1) or { return error('missing 1') }
+			v2 := root.at(2) or { return error('missing 2') }
+			v3 := root.at(3) or { return error('missing 3') }
+			v4 := root.at(4) or { return error('missing 4') }
+			v5 := root.at(5) or { return error('missing 5') }
+			v6 := root.at(6) or { return error('missing 6') }
+			b0 := math.f64_bits(v0.as_f64()!)
+			b1 := math.f64_bits(v1.as_f64()!)
+			b2 := math.f64_bits(v2.as_f64()!)
+			b3 := math.f64_bits(v3.as_f64()!)
+			b4 := math.f64_bits(v4.as_f64()!)
+			b6 := math.f64_bits(v6.as_f64()!)
+			mut ov_code := ''
+			if _ := v5.as_f64() {
+			} else {
+				ov_code = '${errors.code_of(err)}'
+				errors.destroy_error(err)
+			}
+			bool_out = b6 == u64(0x3ff0000000000000)
+			text_out = '${b0:016x}|${b1:016x}|${b2:016x}|${b3:016x}|${b4:016x}|${ov_code}'
+			unsafe {
+				ov_code.free()
+			}
+		}
 		else {
 			return error('unsupported operation: ${op}')
 		}
@@ -485,6 +520,7 @@ fn test_codec_json_contract() ! {
 		'numeric-u64-vs-i64-and-1e309-overflow-rejected',
 		'typed-decode-and-schema-validation',
 		'canonical-encoder-sorts-decoded-keys-and-rejects-nan',
+		'float-f64-bit-exact-halfway-and-subnormal',
 	]
 	outcome := drift_v.run_drift_case(drift_v.RunOptions{
 		contract: 'codec-json'

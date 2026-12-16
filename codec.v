@@ -5,7 +5,7 @@ module codec
 
 import base.errors
 
-pub const version = '0.2.0'
+pub const version = '0.3.0'
 pub const frame_magic = [u8(`C`), `D`, `C`, `F`]!
 pub const frame_header_bytes = 12
 pub const frame_checksum_bytes = 4
@@ -74,10 +74,15 @@ fn ranges_overlap_bytes(a []u8, b []u8) bool {
 	if a.len <= 0 || b.len <= 0 {
 		return false
 	}
-	a_start := u64(a.data)
-	b_start := u64(b.data)
-	la := u64(a.len)
-	lb := u64(b.len)
-	return (a_start <= b_start && b_start - a_start < la)
-		|| (b_start < a_start && a_start - b_start < lb)
+	return ranges_overlap_raw(a.data, u64(a.len), b.data, u64(b.len))
+}
+
+fn ranges_overlap_raw(a_ptr voidptr, a_bytes u64, b_ptr voidptr, b_bytes u64) bool {
+	if a_bytes == 0 || b_bytes == 0 {
+		return false
+	}
+	a_start := u64(a_ptr)
+	b_start := u64(b_ptr)
+	return (a_start <= b_start && b_start - a_start < a_bytes)
+		|| (b_start < a_start && a_start - b_start < b_bytes)
 }

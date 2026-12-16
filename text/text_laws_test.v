@@ -569,3 +569,314 @@ fn test_law_fast_path_vs_slow_path_differential_oracle() {
 		unsafe { raw.free() }
 	}
 }
+
+enum OracleGcbKind {
+	other
+	cr
+	lf
+	control
+	extend
+	zwj
+	ri
+	prepend
+	spacing_mark
+	hangul_l
+	hangul_v
+	hangul_t
+	hangul_lv
+	hangul_lvt
+}
+
+fn oracle_gcb_of(cp u32, p UnicodeProfile) OracleGcbKind {
+	if cp == 0x000d {
+		return .cr
+	}
+	if cp == 0x000a {
+		return .lf
+	}
+	if cp == 0x200d {
+		return .zwj
+	}
+	if cp >= 0x1f1e6 && cp <= 0x1f1ff {
+		return .ri
+	}
+	if ucd_in_ranges_fixed(unsafe { &u64(&ucd_hangul_l_ranges[0]) }, ucd_hangul_l_ranges.len, cp) {
+		return .hangul_l
+	}
+	if ucd_in_ranges_fixed(unsafe { &u64(&ucd_hangul_v_ranges[0]) }, ucd_hangul_v_ranges.len, cp) {
+		return .hangul_v
+	}
+	if ucd_in_ranges_fixed(unsafe { &u64(&ucd_hangul_t_ranges[0]) }, ucd_hangul_t_ranges.len, cp) {
+		return .hangul_t
+	}
+	if cp >= 0xac00 && cp <= 0xd7a3 {
+		return if ((cp - 0xac00) % 28) == 0 { .hangul_lv } else { .hangul_lvt }
+	}
+	if ucd_in_ranges_fixed(unsafe { &u64(&ucd_control_ranges[0]) }, ucd_control_ranges.len, cp) {
+		return .control
+	}
+	if ucd_range_for(unsafe { &u64(&ucd_extend_ranges[0]) }, ucd_extend_ranges.len, unsafe { &u64(&ucd_u18_extend_overrides[0]) },
+		ucd_u18_extend_overrides.len, cp, p) {
+		return .extend
+	}
+	if ucd_range_for(unsafe { &u64(&ucd_spacing_ranges[0]) }, ucd_spacing_ranges.len, unsafe { &u64(&ucd_u18_spacing_overrides[0]) },
+		ucd_u18_spacing_overrides.len, cp, p) {
+		return .spacing_mark
+	}
+	if ucd_range_for(unsafe { &u64(&ucd_prepend_ranges[0]) }, ucd_prepend_ranges.len, unsafe { &u64(&ucd_u18_prepend_overrides[0]) },
+		ucd_u18_prepend_overrides.len, cp, p) {
+		return .prepend
+	}
+	return .other
+}
+
+fn oracle_is_extpic(cp u32, p UnicodeProfile) bool {
+	return ucd_range_for(unsafe { &u64(&ucd_ext_picto_ranges[0]) }, ucd_ext_picto_ranges.len,
+		unsafe { &u64(&ucd_u18_ext_picto_overrides[0]) }, ucd_u18_ext_picto_overrides.len, cp, p)
+}
+
+fn oracle_is_incb_cons(cp u32, p UnicodeProfile) bool {
+	return ucd_range_for(unsafe { &u64(&ucd_incb_cons_ranges[0]) }, ucd_incb_cons_ranges.len,
+		unsafe { &u64(&ucd_u18_incb_cons_overrides[0]) }, ucd_u18_incb_cons_overrides.len, cp, p)
+}
+
+fn oracle_is_incb_link(cp u32, p UnicodeProfile) bool {
+	return ucd_range_for(unsafe { &u64(&ucd_incb_linker_ranges[0]) }, ucd_incb_linker_ranges.len,
+		unsafe { &u64(&ucd_u18_incb_linker_overrides[0]) }, ucd_u18_incb_linker_overrides.len,
+		cp, p)
+}
+
+fn oracle_is_incb_ext(cp u32, p UnicodeProfile) bool {
+	return ucd_range_for(unsafe { &u64(&ucd_incb_extend_ranges[0]) }, ucd_incb_extend_ranges.len,
+		unsafe { &u64(&ucd_u18_incb_extend_overrides[0]) }, ucd_u18_incb_extend_overrides.len,
+		cp, p)
+}
+
+fn oracle_next_grapheme(ptr &u8, len int, start int, profile UnicodeProfile) int {
+	is_u18 := profile == .u18_0
+	first_cp, first_n := utf8_decode_at(ptr, len, start)
+	if first_n <= 0 {
+		return start
+	}
+	mut cur_pos := start + first_n
+	mut prev_gcb := oracle_gcb_of(first_cp, profile)
+	mut extpic_state := if oracle_is_extpic(first_cp, profile) { 1 } else { 0 }
+	mut incb_state := if is_u18 {
+		if oracle_is_incb_link(first_cp, profile) { 2 } else { 0 }
+	} else {
+		if oracle_is_incb_cons(first_cp, profile) { 1 } else { 0 }
+	}
+	mut ri_odd := prev_gcb == .ri
+	for cur_pos < len {
+		next_cp, next_n := utf8_decode_at(ptr, len, cur_pos)
+		if next_n <= 0 {
+			break
+		}
+		next_gcb := oracle_gcb_of(next_cp, profile)
+		if prev_gcb == .cr && next_gcb == .lf {
+			cur_pos += next_n
+			prev_gcb = next_gcb
+			extpic_state = 0
+			incb_state = 0
+			ri_odd = false
+			continue
+		}
+		if prev_gcb == .control || prev_gcb == .cr || prev_gcb == .lf {
+			break
+		}
+		if next_gcb == .control || next_gcb == .cr || next_gcb == .lf {
+			break
+		}
+		mut join := false
+		if prev_gcb == .hangul_l && (next_gcb == .hangul_l || next_gcb == .hangul_v
+			|| next_gcb == .hangul_lv || next_gcb == .hangul_lvt) {
+			join = true
+		} else if (prev_gcb == .hangul_lv || prev_gcb == .hangul_v)
+			&& (next_gcb == .hangul_v || next_gcb == .hangul_t) {
+			join = true
+		} else if (prev_gcb == .hangul_lvt || prev_gcb == .hangul_t) && next_gcb == .hangul_t {
+			join = true
+		} else if next_gcb == .extend || next_gcb == .zwj || next_gcb == .spacing_mark {
+			join = true
+		} else if prev_gcb == .prepend {
+			join = true
+		} else if incb_state == 2 && oracle_is_incb_cons(next_cp, profile) {
+			join = true
+		} else if extpic_state == 2 && oracle_is_extpic(next_cp, profile) {
+			join = true
+		} else if prev_gcb == .ri && next_gcb == .ri && ri_odd {
+			join = true
+		}
+		if !join {
+			break
+		}
+		if extpic_state == 2 && oracle_is_extpic(next_cp, profile) {
+			extpic_state = 1
+		} else if extpic_state == 1 && next_gcb == .extend {
+			extpic_state = 1
+		} else if extpic_state == 1 && next_gcb == .zwj {
+			extpic_state = 2
+		} else if oracle_is_extpic(next_cp, profile) {
+			extpic_state = 1
+		} else {
+			extpic_state = 0
+		}
+		if is_u18 {
+			if oracle_is_incb_link(next_cp, profile) {
+				incb_state = 2
+			} else if incb_state == 2 && oracle_is_incb_ext(next_cp, profile) {
+				incb_state = 2
+			} else {
+				incb_state = 0
+			}
+		} else {
+			if incb_state >= 1 && oracle_is_incb_link(next_cp, profile) {
+				incb_state = 2
+			} else if incb_state == 2 && oracle_is_incb_cons(next_cp, profile) {
+				incb_state = 1
+			} else if incb_state >= 1 && oracle_is_incb_ext(next_cp, profile) {
+			} else if oracle_is_incb_cons(next_cp, profile) {
+				incb_state = 1
+			} else {
+				incb_state = 0
+			}
+		}
+		ri_odd = if next_gcb == .ri { !ri_odd } else { false }
+		cur_pos += next_n
+		prev_gcb = next_gcb
+	}
+	return cur_pos
+}
+
+fn check_dfa_matches_oracle(raw []u8, profile UnicodeProfile) {
+	tv := view_bytes(raw) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	mut it := tv.graphemes_with_profile(profile) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	mut pos := 0
+	ptr := unsafe { &u8(raw.data) }
+	for pos < raw.len {
+		exp_end := oracle_next_grapheme(ptr, raw.len, pos, profile)
+		got := it.next() or {
+			assert false
+			return
+		}
+		assert got.start == pos && got.end == exp_end
+		pos = exp_end
+	}
+	assert it.next() == none
+}
+
+fn oracle_prop_class(cp u32, p UnicodeProfile) u8 {
+	gcb := oracle_gcb_of(cp, p)
+	ep := oracle_is_extpic(cp, p)
+	ic := oracle_is_incb_cons(cp, p)
+	il := oracle_is_incb_link(cp, p)
+	ie := oracle_is_incb_ext(cp, p)
+	return match gcb {
+		.control { u8(1) }
+		.lf { u8(2) }
+		.cr { u8(3) }
+		.prepend { u8(6) }
+		.spacing_mark { u8(7) }
+		.hangul_l { u8(10) }
+		.hangul_v { u8(11) }
+		.hangul_t { u8(12) }
+		.zwj { u8(15) }
+		.hangul_lv { u8(16) }
+		.hangul_lvt { u8(17) }
+		.ri { u8(18) }
+		.extend {
+			if il {
+				u8(9)
+			} else if ie {
+				u8(5)
+			} else {
+				u8(14)
+			}
+		}
+		.other {
+			if ep {
+				u8(4)
+			} else if ic {
+				u8(8)
+			} else if il {
+				u8(13)
+			} else {
+				u8(0)
+			}
+		}
+	}
+}
+
+fn test_law_grapheme_dfa_vs_ucd_reference_oracle() {
+	// 1. 100% EXHAUSTIVE property-class parity over ALL 1,112,064 Unicode scalar values
+	// (0x0000..0x10FFFF excl. surrogates) for BOTH .u16_0 and .u18_0, including classes 13, 14 & Plane 14!
+	s1_16 := unsafe { &u8(&grapheme_u16_stage1[0]) }
+	s1_18 := unsafe { &u8(&grapheme_u18_stage1[0]) }
+	s2 := unsafe { &u8(&grapheme_stage2[0]) }
+	mut seen_mask := u32(0)
+	for cp := u32(0); cp <= 0x10ffff; cp++ {
+		if cp >= 0xd800 && cp <= 0xdfff {
+			continue
+		}
+		got16 := grapheme_prop_class(cp, .u16_0, s1_16, s2)
+		exp16 := oracle_prop_class(cp, .u16_0)
+		assert got16 == exp16
+		got18 := grapheme_prop_class(cp, .u18_0, s1_18, s2)
+		exp18 := oracle_prop_class(cp, .u18_0)
+		assert got18 == exp18
+		seen_mask |= (u32(1) << got16) | (u32(1) << got18)
+	}
+	// Verify every one of the 19 distinct UAX #29 property classes (0..18) was observed and matched!
+	assert seen_mask == (u32(1) << 19) - 1
+
+	// 2. Combinatorial 3-codepoint differential oracle across all 19 UAX #29 property classes (U16 & U18)
+	mut reps := [
+		u32(0x0061), // other
+		0x0000, // ctrl
+		0x000a, // lf
+		0x000d, // cr
+		0x1f600, // extpic
+		0x0301, // ext + incb_ext
+		0x0600, // prepend
+		0x0903, // spacing_mark
+		0x0915, // incb_cons
+		0x094d, // ext + incb_linker
+		0x1100, // hangul L
+		0x1161, // hangul V
+		0x11a8, // hangul T
+		0x11a3a, // U16 prepend / U18 negative override
+		0x1039, // U16 incb_ext / U18 incb_linker
+		0x2605, // U16 extpic / U18 negative override
+		0x200d, // zwj + incb_ext
+		0xac00, // hangul LV
+		0xac01, // hangul LVT
+		0x1f1fa, // RI
+		0xe0100, // Plane 14 Extend
+	]
+	defer {
+		unsafe { reps.free() }
+	}
+	mut buf := []u8{len: 16}
+	defer {
+		unsafe { buf.free() }
+	}
+	for a in reps {
+		na := utf8_encode_into(a, mut buf, 0)
+		for b in reps {
+			nb := utf8_encode_into(b, mut buf, na)
+			for c in reps {
+				nc := utf8_encode_into(c, mut buf, na + nb)
+				check_dfa_matches_oracle(buf[..na + nb + nc], .u16_0)
+				check_dfa_matches_oracle(buf[..na + nb + nc], .u18_0)
+			}
+		}
+	}
+}

@@ -3,13 +3,14 @@ module json
 import base.errors
 import kernels.bytes
 import math
-import strconv
 
 struct TapeNode {
-	kind      ValueKind
-	start     int
-	key_start int
-	key_end   int
+	kind        ValueKind
+	start       int
+	key_start   int
+	key_end     int
+	key_hash    u64
+	key_has_esc bool
 mut:
 	end        int
 	count      int
@@ -122,11 +123,19 @@ fn hex4_unchecked(input []u8, pos int) u32 {
 	return val
 }
 
+@[inline]
+fn borrowed_subslice(input []u8, start int, end int) []u8 {
+	if start >= end || input.len == 0 {
+		return []u8{}
+	}
+	return unsafe { (&u8(input.data) + start).vbytes(end - start) }
+}
+
 fn has_backslash(input []u8, start int, end int) bool {
 	if start >= end {
 		return false
 	}
-	return bytes.find(input[start..end], `\\`) != none
+	return bytes.find(borrowed_subslice(input, start, end), `\\`) != none
 }
 
 fn unescaped_equal(input []u8, ks1 int, ke1 int, ks2 int, ke2 int) bool {
@@ -135,7 +144,8 @@ fn unescaped_equal(input []u8, ks1 int, ke1 int, ks2 int, ke2 int) bool {
 	s2 := ks2 + 1
 	e2 := ke2 - 1
 	if !has_backslash(input, s1, e1) && !has_backslash(input, s2, e2) {
-		return (e1 - s1) == (e2 - s2) && bytes.equal_bytes(input[s1..e1], input[s2..e2])
+		return (e1 - s1) == (e2 - s2)
+			&& bytes.equal_bytes(borrowed_subslice(input, s1, e1), borrowed_subslice(input, s2, e2))
 	}
 	mut p1 := s1
 	mut r1 := 0
@@ -172,7 +182,7 @@ fn key_equals_unescaped(input []u8, ks int, ke int, key string) bool {
 		if key == '' {
 			return true
 		}
-		return bytes.equal_bytes(input[s..e], unsafe { key.str.vbytes(key.len) })
+		return bytes.equal_bytes(borrowed_subslice(input, s, e), unsafe { key.str.vbytes(key.len) })
 	}
 	mut p := s
 	mut r := 0
@@ -292,45 +302,124 @@ fn token_value_kind(k TokenKind) ValueKind {
 	}
 }
 
-fn fnv1a_unescaped_key(input []u8, ks int, ke int) u64 {
+fn fnv1a_unescaped_key_and_esc(input []u8, ks int, ke int) (u64, bool) {
 	s := ks + 1
 	e := ke - 1
+	ptr := unsafe { &u8(input.data) }
 	mut h := u64(14695981039346656037)
 	prime := u64(1099511628211)
-	if !has_backslash(input, s, e) {
-		for i := s; i < e; i++ {
-			h ^= u64(input[i])
-			h *= prime
-		}
-		return h
-	}
-	mut p := s
-	mut r := 0
-	mut v := u32(0)
-	for {
-		b, np, nr, nv, ok := next_unescaped_byte(input, e, p, r, v)
-		if !ok {
-			break
+	for i := s; i < e; i++ {
+		b := unsafe { ptr[i] }
+		if b == `\\` {
+			mut p := i
+			mut r := 0
+			mut v := u32(0)
+			for {
+				ub, np, nr, nv, ok := next_unescaped_byte(input, e, p, r, v)
+				if !ok {
+					break
+				}
+				h ^= u64(ub)
+				h *= prime
+				p = np
+				r = nr
+				v = nv
+			}
+			return h, true
 		}
 		h ^= u64(b)
 		h *= prime
-		p = np
-		r = nr
-		v = nv
 	}
-	return h
+	return h, false
 }
 
-fn rehash_object_ht(input []u8, nodes []TapeNode, mut f ContainerFrame) {
-	new_cap := if f.ht.len == 0 { 16 } else { f.ht.len * 2 }
+@[inline]
+fn keys_match_parsed(input []u8, ptr &u8, existing TapeNode, ks int, ke int, kh u64, has_esc bool) bool {
+	if existing.key_hash != kh {
+		return false
+	}
+	if !has_esc && !existing.key_has_esc {
+		klen := ke - ks
+		if (existing.key_end - existing.key_start) != klen {
+			return false
+		}
+		if klen <= 2 {
+			return true
+		}
+		return unsafe { C.memcmp(ptr + existing.key_start + 1, ptr + ks + 1, u64(klen - 2)) } == 0
+	}
+	return unescaped_equal(input, existing.key_start, existing.key_end, ks, ke)
+}
+
+fn push_tape_node(mut nodes []TapeNode, node TapeNode, max_nodes int) ! {
+	if nodes.len == nodes.cap {
+		max_alloc_cap := int((u64(max_int) - 31) / u64(sizeof(TapeNode)))
+		mut limit_cap := max_nodes
+		if limit_cap > max_alloc_cap {
+			limit_cap = max_alloc_cap
+		}
+		if nodes.len >= limit_cap {
+			return errors.new_literal(err_limit_exceeded, .limit_exceeded, 'token count exceeds max_tokens')
+		}
+		mut new_cap := if nodes.cap == 0 {
+			16
+		} else if nodes.cap > limit_cap / 2 {
+			limit_cap
+		} else {
+			nodes.cap * 2
+		}
+		if new_cap <= nodes.len {
+			new_cap = nodes.len + 1
+		}
+		mut next := []TapeNode{cap: new_cap}
+		if nodes.len > 0 {
+			unsafe {
+				C.memcpy(next.data, nodes.data, u64(nodes.len) * u64(sizeof(TapeNode)))
+				next.len = nodes.len
+			}
+		}
+		unsafe {
+			old := nodes
+			nodes = next
+			if old.cap > 0 {
+				old.free()
+			}
+		}
+	}
+	nodes << node
+}
+
+fn build_or_rehash_object_ht(nodes []TapeNode, mut f ContainerFrame, cur_idx int) ! {
+	max_ht_cap := int((u64(max_int) - 31) / u64(sizeof(int)))
+	if f.ht.len == 0 {
+		new_cap := 32
+		mut new_ht := []int{len: new_cap, init: -1}
+		mask := new_cap - 1
+		mut c := f.node_idx + 1
+		for c < cur_idx {
+			if !nodes[c].superseded {
+				mut idx := int(nodes[c].key_hash & u64(mask))
+				for new_ht[idx] != -1 {
+					idx = (idx + 1) & mask
+				}
+				new_ht[idx] = c
+			}
+			c = nodes[c].skip_next
+		}
+		f.ht = new_ht
+		return
+	}
+	if f.ht.len > max_ht_cap / 2 {
+		return errors.new_literal(err_limit_exceeded, .limit_exceeded, 'object hash table capacity overflow')
+	}
+	new_cap := f.ht.len * 2
 	mut new_ht := []int{len: new_cap, init: -1}
 	mask := new_cap - 1
 	for slot in f.ht {
 		if slot < 0 {
 			continue
 		}
-		h := fnv1a_unescaped_key(input, nodes[slot].key_start, nodes[slot].key_end)
-		mut idx := int(h & u64(mask))
+		mut idx := int(nodes[slot].key_hash & u64(mask))
 		for new_ht[idx] != -1 {
 			idx = (idx + 1) & mask
 		}
@@ -347,21 +436,19 @@ pub fn parse(input []u8, limits JsonLimits, dup_policy DuplicateKeyPolicy) !Json
 	if dup_policy == .unset {
 		return errors.new_literal(err_invalid_policy, .invalid_input, 'duplicate key policy cannot be unset')
 	}
-	mut t1 := new_tokenizer(input, limits)!
-	mut node_count := 0
-	mut tok_count := 0
-	for {
-		tok, has_more := t1.next()!
-		if !has_more {
-			break
-		}
-		tok_count++
-		if tok.kind != .object_end && tok.kind != .array_end && tok.kind != .key_name {
-			node_count++
-		}
+	mut tok_stream := new_tokenizer(input, limits)!
+	mut init_cap := input.len / 6 + 16
+	if init_cap > 4096 {
+		init_cap = 4096
 	}
-
-	mut nodes := []TapeNode{cap: node_count}
+	if init_cap > limits.max_tokens {
+		init_cap = limits.max_tokens
+	}
+	max_alloc_cap := int((u64(max_int) - 31) / u64(sizeof(TapeNode)))
+	if init_cap > max_alloc_cap {
+		init_cap = max_alloc_cap
+	}
+	mut nodes := []TapeNode{cap: init_cap}
 	mut frames := []ContainerFrame{cap: limits.max_depth + 1}
 	mut ok := false
 	defer {
@@ -378,14 +465,16 @@ pub fn parse(input []u8, limits JsonLimits, dup_policy DuplicateKeyPolicy) !Json
 		}
 	}
 
-	mut t2 := new_tokenizer(input, limits)!
+	ptr := unsafe { &u8(input.data) }
+	mut tok_count := 0
 	mut pending_ks := 0
 	mut pending_ke := 0
 	for {
-		tok, has_more := t2.next()!
+		tok, has_more := tok_stream.next()!
 		if !has_more {
 			break
 		}
+		tok_count++
 		if tok.kind == .key_name {
 			pending_ks = tok.start
 			pending_ke = tok.end
@@ -405,6 +494,8 @@ pub fn parse(input []u8, limits JsonLimits, dup_policy DuplicateKeyPolicy) !Json
 		cur_idx := nodes.len
 		mut ks := 0
 		mut ke := 0
+		mut kh := u64(0)
+		mut has_esc := false
 		if frames.len > 0 {
 			top_idx := frames.len - 1
 			frames[top_idx].raw_members++
@@ -414,31 +505,51 @@ pub fn parse(input []u8, limits JsonLimits, dup_policy DuplicateKeyPolicy) !Json
 			if frames[top_idx].is_object {
 				ks = pending_ks
 				ke = pending_ke
-				if frames[top_idx].ht.len == 0
-					|| frames[top_idx].active_len * 2 >= frames[top_idx].ht.len {
-					rehash_object_ht(input, nodes, mut frames[top_idx])
-				}
-				mask := frames[top_idx].ht.len - 1
-				h := fnv1a_unescaped_key(input, ks, ke)
-				mut slot_idx := int(h & u64(mask))
-				mut replaced := false
-				for frames[top_idx].ht[slot_idx] != -1 {
-					existing := frames[top_idx].ht[slot_idx]
-					if unescaped_equal(input, nodes[existing].key_start, nodes[existing].key_end,
-						ks, ke) {
-						if dup_policy == .reject {
-							return errors.new_literal(err_duplicate_key, .conflict, 'duplicate object key')
+				kh, has_esc = fnv1a_unescaped_key_and_esc(input, ks, ke)
+				// Zero-alloc inline duplicate check for small objects (<=8 members); promote to hash table on 9th member.
+				if frames[top_idx].ht.len == 0 && frames[top_idx].raw_members <= 8 {
+					mut c := frames[top_idx].node_idx + 1
+					mut replaced := false
+					for c < cur_idx {
+						if !nodes[c].superseded
+							&& keys_match_parsed(input, ptr, nodes[c], ks, ke, kh, has_esc) {
+							if dup_policy == .reject {
+								return errors.new_literal(err_duplicate_key, .conflict, 'duplicate object key')
+							}
+							nodes[c].superseded = true
+							replaced = true
+							break
 						}
-						nodes[existing].superseded = true
-						frames[top_idx].ht[slot_idx] = cur_idx
-						replaced = true
-						break
+						c = nodes[c].skip_next
 					}
-					slot_idx = (slot_idx + 1) & mask
-				}
-				if !replaced {
-					frames[top_idx].ht[slot_idx] = cur_idx
-					frames[top_idx].active_len++
+					if !replaced {
+						frames[top_idx].active_len++
+					}
+				} else {
+					if frames[top_idx].ht.len == 0
+						|| frames[top_idx].active_len * 2 >= frames[top_idx].ht.len {
+						build_or_rehash_object_ht(nodes, mut frames[top_idx], cur_idx)!
+					}
+					mask := frames[top_idx].ht.len - 1
+					mut slot_idx := int(kh & u64(mask))
+					mut replaced := false
+					for frames[top_idx].ht[slot_idx] != -1 {
+						existing := frames[top_idx].ht[slot_idx]
+						if keys_match_parsed(input, ptr, nodes[existing], ks, ke, kh, has_esc) {
+							if dup_policy == .reject {
+								return errors.new_literal(err_duplicate_key, .conflict, 'duplicate object key')
+							}
+							nodes[existing].superseded = true
+							frames[top_idx].ht[slot_idx] = cur_idx
+							replaced = true
+							break
+						}
+						slot_idx = (slot_idx + 1) & mask
+					}
+					if !replaced {
+						frames[top_idx].ht[slot_idx] = cur_idx
+						frames[top_idx].active_len++
+					}
 				}
 			} else {
 				frames[top_idx].active_len++
@@ -447,14 +558,16 @@ pub fn parse(input []u8, limits JsonLimits, dup_policy DuplicateKeyPolicy) !Json
 
 		vk := token_value_kind(tok.kind)
 		is_container := tok.kind == .object_start || tok.kind == .array_start
-		nodes << TapeNode{
-			kind:      vk
-			start:     tok.start
-			end:       tok.end
-			key_start: ks
-			key_end:   ke
-			skip_next: if is_container { 0 } else { cur_idx + 1 }
-		}
+		push_tape_node(mut nodes, TapeNode{
+			kind:        vk
+			start:       tok.start
+			end:         tok.end
+			key_start:   ks
+			key_end:     ke
+			key_hash:    kh
+			key_has_esc: has_esc
+			skip_next:   if is_container { 0 } else { cur_idx + 1 }
+		}, limits.max_tokens)!
 		if is_container {
 			frames << ContainerFrame{
 				node_idx:  cur_idx
@@ -541,13 +654,21 @@ pub fn (v JsonView) get(key string) ?JsonView {
 	mut c := v.idx + 1
 	for c < parent.skip_next {
 		node := v.nodes[c]
-		if !node.superseded
-			&& key_equals_unescaped(v.input, node.key_start, node.key_end, key) {
-			return JsonView{
-				input:       v.input
-				nodes:       v.nodes
-				idx:         c
-				initialized: true
+		if !node.superseded {
+			matched := if !node.key_has_esc {
+				klen := node.key_end - node.key_start - 2
+				klen == key.len && (klen == 0
+					|| unsafe { C.memcmp(&u8(v.input.data) + node.key_start + 1, key.str, u64(klen)) } == 0)
+			} else {
+				key_equals_unescaped(v.input, node.key_start, node.key_end, key)
+			}
+			if matched {
+				return JsonView{
+					input:       v.input
+					nodes:       v.nodes
+					idx:         c
+					initialized: true
+				}
 			}
 		}
 		c = node.skip_next
@@ -662,7 +783,8 @@ pub fn (v JsonView) as_u64() !u64 {
 	return acc
 }
 
-// as_f64 parses a finite IEEE 754 float64, rejecting Inf/NaN overflow with err_non_finite_float.
+// as_f64 parses a finite bit-exact IEEE 754 float64 (round-to-nearest-ties-to-even),
+// rejecting Inf/NaN overflow with err_non_finite_float.
 pub fn (v JsonView) as_f64() !f64 {
 	if !v.is_valid() {
 		return errors.new_literal(err_uninitialized, .invalid_input, 'uninitialized json view')
@@ -671,19 +793,7 @@ pub fn (v JsonView) as_f64() !f64 {
 	if node.kind != .number_val {
 		return errors.new_literal(err_type_mismatch, .invalid_input, 'expected json number')
 	}
-	s := unsafe { tos(&v.input[node.start], node.end - node.start) }
-	val := strconv.atof64(s) or {
-		msg := if err is errors.StructuredError { '' } else { err.msg() }
-		errors.destroy_error(err)
-		if msg != '' {
-			unsafe { msg.free() }
-		}
-		return errors.new_literal(err_non_finite_float, .invalid_input, 'float parse overflow')
-	}
-	if math.is_nan(val) || math.is_inf(val, 0) {
-		return errors.new_literal(err_non_finite_float, .invalid_input, 'non-finite float')
-	}
-	return val
+	return parse_json_f64(unsafe { &u8(v.input.data) + node.start }, node.end - node.start)
 }
 
 // raw_bytes returns a borrowed slice of the raw JSON token bytes in the input buffer.
@@ -692,7 +802,7 @@ pub fn (v JsonView) raw_bytes() ![]u8 {
 		return errors.new_literal(err_uninitialized, .invalid_input, 'uninitialized json view')
 	}
 	node := v.nodes[v.idx]
-	return v.input[node.start..node.end]
+	return borrowed_subslice(v.input, node.start, node.end)
 }
 
 // unescape_string_into decodes a JSON string value into dst, returning the number of bytes written.
