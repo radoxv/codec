@@ -706,7 +706,7 @@ fn (mut e Encoder) write_unescaped_slice_as_key(input []u8, ks int, ke int) ! {
 		return errors.new_literal(err_limit_exceeded, .limit_exceeded, 'key exceeds max_string_bytes')
 	}
 	if !has_backslash(input, s, end) {
-		raw := input[s..end]
+		raw := borrowed_subslice(input, s, end)
 		k_str := if raw.len > 0 { unsafe { tos(raw.data, raw.len) } } else { '' }
 		e.write_key(k_str)!
 		return
@@ -730,7 +730,7 @@ fn (mut e Encoder) write_unescaped_slice_as_string(input []u8, start int, end_po
 		return errors.new_literal(err_limit_exceeded, .limit_exceeded, 'string exceeds max_string_bytes')
 	}
 	if !has_backslash(input, s, end) {
-		raw := input[s..end]
+		raw := borrowed_subslice(input, s, end)
 		v_str := if raw.len > 0 { unsafe { tos(raw.data, raw.len) } } else { '' }
 		e.write_string(v_str)!
 		return
@@ -799,7 +799,7 @@ fn encode_node_recursive(mut e Encoder, input []u8, nodes []TapeNode, idx int, k
 			e.write_bool(input[node.start] == `t`)!
 		}
 		.number_val {
-			e.write_raw_scalar(input[node.start..node.end])!
+			e.write_raw_scalar(borrowed_subslice(input, node.start, node.end))!
 		}
 		.string_val {
 			e.write_unescaped_slice_as_string(input, node.start, node.end)!

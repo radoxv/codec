@@ -373,6 +373,178 @@ fn run_codec_core_case(mut ctx drift_v.DriftContext, case_id string) ! {
 			out_after = fmt_hex(small_dst)
 			cursor_after = '${r.position()}'
 		}
+		'varint_batch_roundtrip' {
+			vals64 := [u64(0), 1, 42, 127, 128, 300, 16383, 16384, 2097152, u64(max_u32), u64(1) << 56,
+				max_u64]
+			vals32 := [u64(0), 1, 2, 3, 4, 5, 6, 127, 16383, 2097152, u64(max_u32)]
+			mut enc64 := []u8{cap: 128}
+			mut enc32 := []u8{cap: 64}
+			mut scratch := []u8{len: 10}
+			mut dst64 := []u64{len: 12, init: u64(0x55)}
+			mut dst32 := []u32{len: 11, init: u32(0x55)}
+			defer {
+				unsafe {
+					vals64.free()
+					vals32.free()
+					enc64.free()
+					enc32.free()
+					scratch.free()
+					dst64.free()
+					dst32.free()
+				}
+			}
+			for v in vals64 {
+				nb := codec.encode_uvarint_into(v, mut scratch)!
+				for i := 0; i < nb; i++ {
+					enc64 << scratch[i]
+				}
+			}
+			for v in vals32 {
+				nb := codec.encode_uvarint_into(v, mut scratch)!
+				for i := 0; i < nb; i++ {
+					enc32 << scratch[i]
+				}
+			}
+			out_before = fmt_hex(unsafe { (&u8(dst64.data)).vbytes(dst64.len * int(sizeof(u64))) })
+			out_before_32 := fmt_hex(unsafe { (&u8(dst32.data)).vbytes(dst32.len * int(sizeof(u32))) })
+			old_ob := out_before
+			out_before = '${old_ob}|${out_before_32}'
+			unsafe {
+				old_ob.free()
+				out_before_32.free()
+			}
+			c64, b64 := codec.decode_u64_batch_into(enc64, mut dst64)!
+			c32, b32 := codec.decode_u32_batch_into(enc32, mut dst32)!
+			mut eq := c64 == vals64.len && b64 == enc64.len && c32 == vals32.len && b32 == enc32.len
+			for i := 0; i < vals64.len && eq; i++ {
+				if dst64[i] != vals64[i] {
+					eq = false
+				}
+			}
+			for i := 0; i < vals32.len && eq; i++ {
+				if u64(dst32[i]) != vals32[i] {
+					eq = false
+				}
+			}
+			int_out = i64(c64)
+			bool_out = eq
+			text_out = '${c64}:${b64}|${c32}:${b32}'
+			oa64 := fmt_hex(unsafe { (&u8(dst64.data)).vbytes(dst64.len * int(sizeof(u64))) })
+			oa32 := fmt_hex(unsafe { (&u8(dst32.data)).vbytes(dst32.len * int(sizeof(u32))) })
+			out_after = '${oa64}|${oa32}'
+			unsafe {
+				oa64.free()
+				oa32.free()
+			}
+		}
+		'varint_batch_malformed' {
+			sentinel64 := u64(0xfeedfacecafebeef)
+			sentinel32 := u32(0xdeadc0de)
+			mut d64 := []u64{len: 16, init: sentinel64}
+			mut d32 := []u32{len: 16, init: sentinel32}
+			nc := [u8(1), 2, 3, 4, 5, 6, 7, 8, 9, 0x80, 0x00]
+			ov64 := [u8(1), 2, 3, 4, 5, 6, 7, 8, 9, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+				0xff, 0x02]
+			ov32 := [u8(1), 2, 3, 4, 5, 6, 7, 8, 9, 0xff, 0xff, 0xff, 0xff, 0x10]
+			tr := [u8(1), 2, 3, 4, 5, 6, 7, 8, 9, 0x81]
+			defer {
+				unsafe {
+					d64.free()
+					d32.free()
+					nc.free()
+					ov64.free()
+					ov32.free()
+					tr.free()
+				}
+			}
+			ob64 := fmt_hex(unsafe { (&u8(d64.data)).vbytes(d64.len * int(sizeof(u64))) })
+			ob32 := fmt_hex(unsafe { (&u8(d32.data)).vbytes(d32.len * int(sizeof(u32))) })
+			out_before = '${ob64}|${ob32}'
+			unsafe {
+				ob64.free()
+				ob32.free()
+			}
+			mut c1 := ''
+			mut c2 := ''
+			mut c3 := ''
+			mut c4 := ''
+			mut c5 := ''
+			mut c6 := ''
+			mut c7 := ''
+			mut c8 := ''
+			if _, _ := codec.decode_u64_batch_into(nc, mut d64) {
+			} else {
+				c1 = '${errors.code_of(err)}'
+				errors.destroy_error(err)
+			}
+			if _, _ := codec.decode_u64_batch_into(ov64, mut d64) {
+			} else {
+				c2 = '${errors.code_of(err)}'
+				errors.destroy_error(err)
+			}
+			if _, _ := codec.decode_u64_batch_into(tr, mut d64) {
+			} else {
+				c3 = '${errors.code_of(err)}'
+				errors.destroy_error(err)
+			}
+			alias64 := unsafe { (&u8(d64.data)).vbytes(8) }
+			if _, _ := codec.decode_u64_batch_into(alias64, mut d64) {
+			} else {
+				c4 = '${errors.code_of(err)}'
+				errors.destroy_error(err)
+			}
+			if _, _ := codec.decode_u32_batch_into(nc, mut d32) {
+			} else {
+				c5 = '${errors.code_of(err)}'
+				errors.destroy_error(err)
+			}
+			if _, _ := codec.decode_u32_batch_into(ov32, mut d32) {
+			} else {
+				c6 = '${errors.code_of(err)}'
+				errors.destroy_error(err)
+			}
+			if _, _ := codec.decode_u32_batch_into(tr, mut d32) {
+			} else {
+				c7 = '${errors.code_of(err)}'
+				errors.destroy_error(err)
+			}
+			alias32 := unsafe { (&u8(d32.data)).vbytes(8) }
+			if _, _ := codec.decode_u32_batch_into(alias32, mut d32) {
+			} else {
+				c8 = '${errors.code_of(err)}'
+				errors.destroy_error(err)
+			}
+			mut intact := true
+			for v in d64 {
+				if v != sentinel64 {
+					intact = false
+				}
+			}
+			for v in d32 {
+				if v != sentinel32 {
+					intact = false
+				}
+			}
+			bool_out = intact
+			text_out = '${c1}|${c2}|${c3}|${c4}|${c5}|${c6}|${c7}|${c8}'
+			unsafe {
+				c1.free()
+				c2.free()
+				c3.free()
+				c4.free()
+				c5.free()
+				c6.free()
+				c7.free()
+				c8.free()
+			}
+			oa64 := fmt_hex(unsafe { (&u8(d64.data)).vbytes(d64.len * int(sizeof(u64))) })
+			oa32 := fmt_hex(unsafe { (&u8(d32.data)).vbytes(d32.len * int(sizeof(u32))) })
+			out_after = '${oa64}|${oa32}'
+			unsafe {
+				oa64.free()
+				oa32.free()
+			}
+		}
 		else {
 			return error('unsupported operation: ${op}')
 		}
@@ -438,6 +610,8 @@ fn test_codec_core_contract() ! {
 		'frame-clean-eof-vs-truncated-header',
 		'frame-oversize-header-rejected-before-alloc',
 		'in-memory-reader-writer-error-atomicity-and-unset-policy',
+		'varint-batch-u64-and-u32-roundtrip',
+		'varint-batch-malformed-error-atomic',
 	]
 	outcome := drift_v.run_drift_case(drift_v.RunOptions{
 		contract: 'codec-core'

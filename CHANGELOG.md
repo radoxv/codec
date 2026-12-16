@@ -4,6 +4,14 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+## 0.3.0
+
+- **`codec` (root):** add zero-heap, error-atomic SWAR batch varint decoders `decode_u64_batch_into` and `decode_u32_batch_into` with 8-way 1-byte, 4-way 2-byte, and branchless 9/10-byte fast paths, overlap rejection (`err_invalid_policy`), strict byte-10/byte-5 canonical/overflow parity, and an accelerated single-value `decode_uvarint` fast path.
+- **`codec.json`:** replace `vlib/strconv.atof64` in `JsonView.as_f64` with a zero-heap Clinger + 128-bit Eisel–Lemire binary64 parser and exact base-10/base-2 rounding fallback (`json/f64_parse.v`), fixing 18-digit truncation on halfway ties and subnormals while preserving bit-exact IEEE-754 round-to-nearest-ties-to-even; accelerate `Tokenizer` with adaptive 8-byte SWAR string/whitespace scanning and convert `parse()` to a single-pass structural tape builder with zero-allocation inline small-object duplicate checks (`<= 8` members) and pure read-only borrowed views (0 TSan races).
+- **`codec.compress`:** optimize RFC 1951 DEFLATE/zlib/gzip encoding (`compress/deflate.v`) with a bounded 32 KiB circular `prev` window (scaled down for small inputs, capped at 384 KiB constant pointer-width working memory on 64-bit instead of unbounded `4 * input.len`), precomputed `const` fixed-Huffman literal/length/distance tables, 8-byte SWAR match comparison, lazy matching and multi-block stored fallback for `.balanced`, and read-only borrowed views in `deflate_stored` (0 TSan races on shared inputs).
+- **`codec.text`:** accelerate UAX #29 extended grapheme cluster segmentation (`text/grapheme.v`, `text/grapheme_dfa.v`) for both `.u16_0` and `.u18_0` with a zero-lookup ASCII fast path, a shared 2-level paged property table (`~26.7 KiB` `const` ROM, 0 heap), and flat 32-stride DFA tables while keeping all frozen UCD base/override tables and `table_hash()` digests unchanged.
+- **Contracts & docs:** add batch varint contract cases to `.drift/contracts/codec-core.toml` and bit-exact IEEE-754 `as_f64` halfway/subnormal case to `.drift/contracts/codec-json.toml`, bind `json/f64_parse.v` and `text/grapheme_dfa.v` (`7 contracts / 78 cases` total).
+
 ## 0.2.0
 
 - **`codec.text`:** add explicit `UnicodeProfile` (`.unset`, `.u16_0`, `.u18_0`) with canonical FIPS 180-4 SHA-256 `table_hash()` / `table_hash_hex()`, profile-aware `normalize_with_profile` / `normalize_into_with_profile` / `TextView.graphemes_with_profile`, and UCD property queries `combining_class(cp)` and `is_combining_mark(cp)`. Unicode 18.0.0 support uses compact sorted non-overlapping override tables (`text/unicode_u18_overrides.v`) with explicit negative entries for removals/reclassifications (`Prepend`, `Extended_Pictographic`, `InCB=Extend`), a profile-specific U18 compatibility decomposition pool, and the updated UAX #29 18.0.0 GB9c rule, while freezing `.u16_0` and legacy `normalize` / `normalize_into` / `graphemes()` / `unicode_version` bit-for-bit.

@@ -207,3 +207,76 @@ fn test_frame_integrity_tamper_and_truncation_law() {
 		}
 	}
 }
+
+fn test_varint_batch_differential_oracle_law() {
+	mut rng := SplitMix64{
+		state: u64(0x20261216ac29c0de)
+	}
+	mut scratch := []u8{len: max_varint_bytes}
+	mut raw_buf := []u8{len: 256 * max_varint_bytes}
+	mut dst64 := []u64{len: 256}
+	mut dst32 := []u32{len: 256}
+	defer {
+		unsafe {
+			scratch.free()
+			raw_buf.free()
+			dst64.free()
+			dst32.free()
+		}
+	}
+	for round := 0; round < 30; round++ {
+		mut raw_len := 0
+		count := 32 + int(rng.next_u64() % 128)
+		only_u32 := (round & 1) == 0
+		for i := 0; i < count; i++ {
+			r := rng.next_u64()
+			val := if only_u32 {
+				shift := int(r % 32)
+				u64(u32((r >> 5) >> u64(shift)))
+			} else {
+				shift := int(r % 64)
+				(r >> 6) >> u64(shift)
+			}
+			n := encode_uvarint_into(val, mut scratch) or {
+				errors.destroy_error(err)
+				assert false
+				return
+			}
+			for k := 0; k < n; k++ {
+				raw_buf[raw_len] = scratch[k]
+				raw_len++
+			}
+		}
+		raw := unsafe { raw_buf[..raw_len] }
+		// Compare batch u64 vs scalar decode_uvarint oracle
+		c64, b64 := decode_u64_batch_into(raw, mut dst64) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		assert c64 == count && b64 == raw.len
+		mut pos := 0
+		for i := 0; i < count; i++ {
+			v, step := decode_uvarint(raw[pos..]) or {
+				errors.destroy_error(err)
+				assert false
+				return
+			}
+			assert dst64[i] == v
+			pos += step
+		}
+		assert pos == b64
+
+		if only_u32 {
+			c32, b32 := decode_u32_batch_into(raw, mut dst32) or {
+				errors.destroy_error(err)
+				assert false
+				return
+			}
+			assert c32 == count && b32 == raw.len
+			for i := 0; i < count; i++ {
+				assert u64(dst32[i]) == dst64[i]
+			}
+		}
+	}
+}

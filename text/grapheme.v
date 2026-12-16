@@ -27,65 +27,61 @@ mut:
 	pos int
 }
 
-enum GcbKind {
-	other
-	cr
-	lf
-	control
-	extend
-	zwj
-	ri
-	prepend
-	spacing_mark
-	hangul_l
-	hangul_v
-	hangul_t
-	hangul_lv
-	hangul_lvt
+// grapheme_prop_class_high resolves UAX #29 property classes for supplementary
+// planes >= U+E0000 (Plane 14 tags/variation selectors) directly from the
+// authoritative UCD range/override tables.
+fn grapheme_prop_class_high(cp u32, profile UnicodeProfile) u8 {
+	ext := ucd_is_extend_for(cp, profile)
+	incb_ext := ucd_is_incb_extend_for(cp, profile)
+	if ucd_is_control_for(cp, profile) {
+		return 1
+	}
+	if ext {
+		if ucd_is_incb_linker_for(cp, profile) {
+			return 9
+		}
+		return if incb_ext { u8(5) } else { u8(14) }
+	}
+	if ucd_is_spacing_mark_for(cp, profile) {
+		return 7
+	}
+	if ucd_is_prepend_for(cp, profile) {
+		return 6
+	}
+	if ucd_is_hangul_l_for(cp, profile) {
+		return 10
+	}
+	if ucd_is_hangul_v_for(cp, profile) {
+		return 11
+	}
+	if ucd_is_hangul_t_for(cp, profile) {
+		return 12
+	}
+	if ucd_is_extended_pictographic_for(cp, profile) {
+		return 4
+	}
+	if ucd_is_incb_consonant_for(cp, profile) {
+		return 8
+	}
+	if ucd_is_incb_linker_for(cp, profile) {
+		return 13
+	}
+	return 0
 }
 
 @[inline]
-fn gcb_of(cp u32, profile UnicodeProfile) GcbKind {
-	if cp == 0x000d {
-		return .cr
-	}
-	if cp == 0x000a {
-		return .lf
-	}
-	if cp == 0x200d {
-		return .zwj
-	}
-	if cp >= 0x1f1e6 && cp <= 0x1f1ff {
-		return .ri
-	}
-	if ucd_is_hangul_l_for(cp, profile) {
-		return .hangul_l
-	}
-	if ucd_is_hangul_v_for(cp, profile) {
-		return .hangul_v
-	}
-	if ucd_is_hangul_t_for(cp, profile) {
-		return .hangul_t
-	}
-	if cp >= 0xac00 && cp <= 0xd7a3 {
-		if ((cp - 0xac00) % 28) == 0 {
-			return .hangul_lv
+fn grapheme_prop_class(cp u32, profile UnicodeProfile, s1 &u8, s2 &u8) u8 {
+	if cp < 0x20000 {
+		if cp >= 0xac00 && cp <= 0xd7a3 {
+			return if ((cp - 0xac00) % 28) == 0 { grapheme_cls_hlv } else { grapheme_cls_hlvt }
 		}
-		return .hangul_lvt
+		blk := unsafe { s1[cp >> 7] }
+		return unsafe { s2[(int(blk) << 7) | int(cp & 0x7f)] }
 	}
-	if ucd_is_control_for(cp, profile) {
-		return .control
+	if cp < 0xe0000 || cp > 0xe0fff {
+		return 0
 	}
-	if ucd_is_extend_for(cp, profile) {
-		return .extend
-	}
-	if ucd_is_spacing_mark_for(cp, profile) {
-		return .spacing_mark
-	}
-	if ucd_is_prepend_for(cp, profile) {
-		return .prepend
-	}
-	return .other
+	return grapheme_prop_class_high(cp, profile)
 }
 
 // next returns the next UAX #29 extended grapheme cluster or none when exhausted.
@@ -94,148 +90,89 @@ pub fn (mut it GraphemeIter) next() ?Grapheme {
 		|| (it.profile != .u16_0 && it.profile != .u18_0) {
 		return none
 	}
-	profile := it.profile
-	is_u18 := profile == .u18_0
 	start := it.pos
-	first_cp, first_n := utf8_decode_at(it.ptr, it.len, start)
+	ptr := it.ptr
+	len := it.len
+	b0 := unsafe { ptr[start] }
+	// Zero-lookup ASCII fast path: printable ASCII breaks before any ASCII byte,
+	// CR joins only LF (GB3), and Control/LF always break immediately (GB4).
+	if b0 < 0x80 {
+		if b0 >= 0x20 && b0 < 0x7f {
+			if start + 1 >= len || unsafe { ptr[start + 1] } < 0x80 {
+				it.pos = start + 1
+				return Grapheme{
+					start: start
+					end:   start + 1
+				}
+			}
+		} else if b0 == 0x0d {
+			if start + 1 < len && unsafe { ptr[start + 1] } == 0x0a {
+				it.pos = start + 2
+				return Grapheme{
+					start: start
+					end:   start + 2
+				}
+			}
+			it.pos = start + 1
+			return Grapheme{
+				start: start
+				end:   start + 1
+			}
+		} else {
+			it.pos = start + 1
+			return Grapheme{
+				start: start
+				end:   start + 1
+			}
+		}
+	}
+
+	is_u18 := it.profile == .u18_0
+	s1 := if is_u18 {
+		unsafe { &u8(&grapheme_u18_stage1[0]) }
+	} else {
+		unsafe { &u8(&grapheme_u16_stage1[0]) }
+	}
+	s2 := unsafe { &u8(&grapheme_stage2[0]) }
+	init_tbl := if is_u18 {
+		unsafe { &u8(&grapheme_u18_init[0]) }
+	} else {
+		unsafe { &u8(&grapheme_u16_init[0]) }
+	}
+	dfa_tbl := if is_u18 {
+		unsafe { &u8(&grapheme_u18_dfa[0]) }
+	} else {
+		unsafe { &u8(&grapheme_u16_dfa[0]) }
+	}
+
+	first_cp, first_n := utf8_decode_at(ptr, len, start)
 	if first_n <= 0 {
 		return none
 	}
 	mut cur_pos := start + first_n
-	mut prev_cp := first_cp
-	mut prev_gcb := gcb_of(first_cp, profile)
+	first_cls := grapheme_prop_class(first_cp, it.profile, s1, s2)
+	mut state := unsafe { init_tbl[first_cls] }
 
-	// GB11 state: 0=none, 1=ExtPic Extend*, 2=ExtPic Extend* ZWJ
-	mut extpic_state := if ucd_is_extended_pictographic_for(first_cp, profile) { 1 } else { 0 }
-	// GB9c state:
-	// - u16_0 (UAX #29 16.0.0): 0=none, 1=Consonant [Extend|Linker]*, 2=Consonant ... Linker [Extend|Linker]*
-	// - u18_0 (UAX #29 18.0.0): 0=none, 2=Linker Extend*
-	mut incb_state := if is_u18 {
-		if ucd_is_incb_linker_for(first_cp, profile) {
-			2
+	for cur_pos < len {
+		nb := unsafe { ptr[cur_pos] }
+		mut next_cls := u8(0)
+		mut next_n := 1
+		if nb < 0x80 {
+			next_cls = unsafe { s2[(int(s1[0]) << 7) | int(nb)] }
 		} else {
-			0
-		}
-	} else {
-		if ucd_is_incb_consonant_for(first_cp, profile) {
-			1
-		} else {
-			0
-		}
-	}
-	// GB12/13 state: true when an odd number of consecutive RIs have been consumed in this cluster.
-	mut ri_odd := prev_gcb == .ri
-
-	for cur_pos < it.len {
-		next_cp, next_n := utf8_decode_at(it.ptr, it.len, cur_pos)
-		if next_n <= 0 {
-			break
-		}
-		next_gcb := gcb_of(next_cp, profile)
-
-		// GB3: CR x LF
-		if prev_gcb == .cr && next_gcb == .lf {
-			cur_pos += next_n
-			prev_cp = next_cp
-			prev_gcb = next_gcb
-			extpic_state = 0
-			incb_state = 0
-			ri_odd = false
-			continue
-		}
-		// GB4: (Control | CR | LF) ÷
-		if prev_gcb == .control || prev_gcb == .cr || prev_gcb == .lf {
-			break
-		}
-		// GB5: ÷ (Control | CR | LF)
-		if next_gcb == .control || next_gcb == .cr || next_gcb == .lf {
-			break
-		}
-
-		// GB6: L x (L | V | LV | LVT)
-		mut join := false
-		if prev_gcb == .hangul_l && (next_gcb == .hangul_l || next_gcb == .hangul_v
-			|| next_gcb == .hangul_lv || next_gcb == .hangul_lvt) {
-			join = true
-		} else if (prev_gcb == .hangul_lv || prev_gcb == .hangul_v)
-			&& (next_gcb == .hangul_v || next_gcb == .hangul_t) {
-			// GB7: (LV | V) x (V | T)
-			join = true
-		} else if (prev_gcb == .hangul_lvt || prev_gcb == .hangul_t) && next_gcb == .hangul_t {
-			// GB8: (LVT | T) x T
-			join = true
-		} else if next_gcb == .extend || next_gcb == .zwj {
-			// GB9: x (Extend | ZWJ)
-			join = true
-		} else if next_gcb == .spacing_mark {
-			// GB9a: x SpacingMark
-			join = true
-		} else if prev_gcb == .prepend {
-			// GB9b: Prepend x
-			join = true
-		} else if incb_state == 2 && ucd_is_incb_consonant_for(next_cp, profile) {
-			// GB9c: U16 Consonant [Extend|Linker]* Linker [Extend|Linker]* x Consonant;
-			//       U18 Linker Extend* x Consonant.
-			join = true
-		} else if extpic_state == 2 && ucd_is_extended_pictographic_for(next_cp, profile) {
-			// GB11: ExtPic Extend* ZWJ x ExtPic
-			join = true
-		} else if prev_gcb == .ri && next_gcb == .ri && ri_odd {
-			// GB12 / GB13: sot (RI RI)* RI x RI
-			join = true
-		}
-
-		if !join {
-			break
-		}
-
-		// Update GB11 state
-		if extpic_state == 2 && ucd_is_extended_pictographic_for(next_cp, profile) {
-			extpic_state = 1
-		} else if extpic_state == 1 && next_gcb == .extend {
-			extpic_state = 1
-		} else if extpic_state == 1 && next_gcb == .zwj {
-			extpic_state = 2
-		} else if ucd_is_extended_pictographic_for(next_cp, profile) {
-			extpic_state = 1
-		} else {
-			extpic_state = 0
-		}
-
-		// Update GB9c state
-		if is_u18 {
-			if ucd_is_incb_linker_for(next_cp, profile) {
-				incb_state = 2
-			} else if incb_state == 2 && ucd_is_incb_extend_for(next_cp, profile) {
-				incb_state = 2
-			} else {
-				incb_state = 0
+			next_cp, nn := utf8_decode_at(ptr, len, cur_pos)
+			if nn <= 0 {
+				break
 			}
-		} else {
-			if incb_state >= 1 && ucd_is_incb_linker_for(next_cp, profile) {
-				incb_state = 2
-			} else if incb_state == 2 && ucd_is_incb_consonant_for(next_cp, profile) {
-				incb_state = 1
-			} else if incb_state >= 1 && ucd_is_incb_extend_for(next_cp, profile) {
-				// preserve incb_state (1 or 2) across InCB=Extend
-			} else if ucd_is_incb_consonant_for(next_cp, profile) {
-				incb_state = 1
-			} else {
-				incb_state = 0
-			}
+			next_n = nn
+			next_cls = grapheme_prop_class(next_cp, it.profile, s1, s2)
 		}
-
-		// Update GB12/13 state
-		if next_gcb == .ri {
-			ri_odd = !ri_odd
-		} else {
-			ri_odd = false
+		trans := unsafe { dfa_tbl[(int(state) << 5) | int(next_cls)] }
+		if (trans & 0x80) == 0 {
+			break
 		}
-
-		_ = prev_cp
+		state = trans & 0x7f
 		cur_pos += next_n
-		prev_cp = next_cp
-		prev_gcb = next_gcb
 	}
 
 	it.pos = cur_pos

@@ -931,6 +931,1380 @@ fn inflate_gzip(input []u8, limits Limits, mut bt BudgetTracker) ![]u8 {
 	return out
 }
 
+// Precomputed RFC 1951 fixed Huffman lookup tables (bit-reversed LSB-first).
+const deflate_fixed_lit_code = [
+	u16(0xc),
+	0x8c,
+	0x4c,
+	0xcc,
+	0x2c,
+	0xac,
+	0x6c,
+	0xec,
+	0x1c,
+	0x9c,
+	0x5c,
+	0xdc,
+	0x3c,
+	0xbc,
+	0x7c,
+	0xfc,
+	0x2,
+	0x82,
+	0x42,
+	0xc2,
+	0x22,
+	0xa2,
+	0x62,
+	0xe2,
+	0x12,
+	0x92,
+	0x52,
+	0xd2,
+	0x32,
+	0xb2,
+	0x72,
+	0xf2,
+	0xa,
+	0x8a,
+	0x4a,
+	0xca,
+	0x2a,
+	0xaa,
+	0x6a,
+	0xea,
+	0x1a,
+	0x9a,
+	0x5a,
+	0xda,
+	0x3a,
+	0xba,
+	0x7a,
+	0xfa,
+	0x6,
+	0x86,
+	0x46,
+	0xc6,
+	0x26,
+	0xa6,
+	0x66,
+	0xe6,
+	0x16,
+	0x96,
+	0x56,
+	0xd6,
+	0x36,
+	0xb6,
+	0x76,
+	0xf6,
+	0xe,
+	0x8e,
+	0x4e,
+	0xce,
+	0x2e,
+	0xae,
+	0x6e,
+	0xee,
+	0x1e,
+	0x9e,
+	0x5e,
+	0xde,
+	0x3e,
+	0xbe,
+	0x7e,
+	0xfe,
+	0x1,
+	0x81,
+	0x41,
+	0xc1,
+	0x21,
+	0xa1,
+	0x61,
+	0xe1,
+	0x11,
+	0x91,
+	0x51,
+	0xd1,
+	0x31,
+	0xb1,
+	0x71,
+	0xf1,
+	0x9,
+	0x89,
+	0x49,
+	0xc9,
+	0x29,
+	0xa9,
+	0x69,
+	0xe9,
+	0x19,
+	0x99,
+	0x59,
+	0xd9,
+	0x39,
+	0xb9,
+	0x79,
+	0xf9,
+	0x5,
+	0x85,
+	0x45,
+	0xc5,
+	0x25,
+	0xa5,
+	0x65,
+	0xe5,
+	0x15,
+	0x95,
+	0x55,
+	0xd5,
+	0x35,
+	0xb5,
+	0x75,
+	0xf5,
+	0xd,
+	0x8d,
+	0x4d,
+	0xcd,
+	0x2d,
+	0xad,
+	0x6d,
+	0xed,
+	0x1d,
+	0x9d,
+	0x5d,
+	0xdd,
+	0x3d,
+	0xbd,
+	0x7d,
+	0xfd,
+	0x13,
+	0x113,
+	0x93,
+	0x193,
+	0x53,
+	0x153,
+	0xd3,
+	0x1d3,
+	0x33,
+	0x133,
+	0xb3,
+	0x1b3,
+	0x73,
+	0x173,
+	0xf3,
+	0x1f3,
+	0xb,
+	0x10b,
+	0x8b,
+	0x18b,
+	0x4b,
+	0x14b,
+	0xcb,
+	0x1cb,
+	0x2b,
+	0x12b,
+	0xab,
+	0x1ab,
+	0x6b,
+	0x16b,
+	0xeb,
+	0x1eb,
+	0x1b,
+	0x11b,
+	0x9b,
+	0x19b,
+	0x5b,
+	0x15b,
+	0xdb,
+	0x1db,
+	0x3b,
+	0x13b,
+	0xbb,
+	0x1bb,
+	0x7b,
+	0x17b,
+	0xfb,
+	0x1fb,
+	0x7,
+	0x107,
+	0x87,
+	0x187,
+	0x47,
+	0x147,
+	0xc7,
+	0x1c7,
+	0x27,
+	0x127,
+	0xa7,
+	0x1a7,
+	0x67,
+	0x167,
+	0xe7,
+	0x1e7,
+	0x17,
+	0x117,
+	0x97,
+	0x197,
+	0x57,
+	0x157,
+	0xd7,
+	0x1d7,
+	0x37,
+	0x137,
+	0xb7,
+	0x1b7,
+	0x77,
+	0x177,
+	0xf7,
+	0x1f7,
+	0xf,
+	0x10f,
+	0x8f,
+	0x18f,
+	0x4f,
+	0x14f,
+	0xcf,
+	0x1cf,
+	0x2f,
+	0x12f,
+	0xaf,
+	0x1af,
+	0x6f,
+	0x16f,
+	0xef,
+	0x1ef,
+	0x1f,
+	0x11f,
+	0x9f,
+	0x19f,
+	0x5f,
+	0x15f,
+	0xdf,
+	0x1df,
+	0x3f,
+	0x13f,
+	0xbf,
+	0x1bf,
+	0x7f,
+	0x17f,
+	0xff,
+	0x1ff,
+]!
+
+const deflate_fixed_lit_bits = [
+	u8(8),
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+]!
+
+const deflate_fixed_len_code = [
+	u32(0x0),
+	0x0,
+	0x0,
+	0x70040,
+	0x70020,
+	0x70060,
+	0x70010,
+	0x70050,
+	0x70030,
+	0x70070,
+	0x70008,
+	0x80048,
+	0x800c8,
+	0x80028,
+	0x800a8,
+	0x80068,
+	0x800e8,
+	0x80018,
+	0x80098,
+	0x90058,
+	0x900d8,
+	0x90158,
+	0x901d8,
+	0x90038,
+	0x900b8,
+	0x90138,
+	0x901b8,
+	0x90078,
+	0x900f8,
+	0x90178,
+	0x901f8,
+	0x90004,
+	0x90084,
+	0x90104,
+	0x90184,
+	0xa0044,
+	0xa00c4,
+	0xa0144,
+	0xa01c4,
+	0xa0244,
+	0xa02c4,
+	0xa0344,
+	0xa03c4,
+	0xa0024,
+	0xa00a4,
+	0xa0124,
+	0xa01a4,
+	0xa0224,
+	0xa02a4,
+	0xa0324,
+	0xa03a4,
+	0xa0064,
+	0xa00e4,
+	0xa0164,
+	0xa01e4,
+	0xa0264,
+	0xa02e4,
+	0xa0364,
+	0xa03e4,
+	0xa0014,
+	0xa0094,
+	0xa0114,
+	0xa0194,
+	0xa0214,
+	0xa0294,
+	0xa0314,
+	0xa0394,
+	0xb0054,
+	0xb00d4,
+	0xb0154,
+	0xb01d4,
+	0xb0254,
+	0xb02d4,
+	0xb0354,
+	0xb03d4,
+	0xb0454,
+	0xb04d4,
+	0xb0554,
+	0xb05d4,
+	0xb0654,
+	0xb06d4,
+	0xb0754,
+	0xb07d4,
+	0xb0034,
+	0xb00b4,
+	0xb0134,
+	0xb01b4,
+	0xb0234,
+	0xb02b4,
+	0xb0334,
+	0xb03b4,
+	0xb0434,
+	0xb04b4,
+	0xb0534,
+	0xb05b4,
+	0xb0634,
+	0xb06b4,
+	0xb0734,
+	0xb07b4,
+	0xb0074,
+	0xb00f4,
+	0xb0174,
+	0xb01f4,
+	0xb0274,
+	0xb02f4,
+	0xb0374,
+	0xb03f4,
+	0xb0474,
+	0xb04f4,
+	0xb0574,
+	0xb05f4,
+	0xb0674,
+	0xb06f4,
+	0xb0774,
+	0xb07f4,
+	0xc0003,
+	0xc0103,
+	0xc0203,
+	0xc0303,
+	0xc0403,
+	0xc0503,
+	0xc0603,
+	0xc0703,
+	0xc0803,
+	0xc0903,
+	0xc0a03,
+	0xc0b03,
+	0xc0c03,
+	0xc0d03,
+	0xc0e03,
+	0xc0f03,
+	0xd0083,
+	0xd0183,
+	0xd0283,
+	0xd0383,
+	0xd0483,
+	0xd0583,
+	0xd0683,
+	0xd0783,
+	0xd0883,
+	0xd0983,
+	0xd0a83,
+	0xd0b83,
+	0xd0c83,
+	0xd0d83,
+	0xd0e83,
+	0xd0f83,
+	0xd1083,
+	0xd1183,
+	0xd1283,
+	0xd1383,
+	0xd1483,
+	0xd1583,
+	0xd1683,
+	0xd1783,
+	0xd1883,
+	0xd1983,
+	0xd1a83,
+	0xd1b83,
+	0xd1c83,
+	0xd1d83,
+	0xd1e83,
+	0xd1f83,
+	0xd0043,
+	0xd0143,
+	0xd0243,
+	0xd0343,
+	0xd0443,
+	0xd0543,
+	0xd0643,
+	0xd0743,
+	0xd0843,
+	0xd0943,
+	0xd0a43,
+	0xd0b43,
+	0xd0c43,
+	0xd0d43,
+	0xd0e43,
+	0xd0f43,
+	0xd1043,
+	0xd1143,
+	0xd1243,
+	0xd1343,
+	0xd1443,
+	0xd1543,
+	0xd1643,
+	0xd1743,
+	0xd1843,
+	0xd1943,
+	0xd1a43,
+	0xd1b43,
+	0xd1c43,
+	0xd1d43,
+	0xd1e43,
+	0xd1f43,
+	0xd00c3,
+	0xd01c3,
+	0xd02c3,
+	0xd03c3,
+	0xd04c3,
+	0xd05c3,
+	0xd06c3,
+	0xd07c3,
+	0xd08c3,
+	0xd09c3,
+	0xd0ac3,
+	0xd0bc3,
+	0xd0cc3,
+	0xd0dc3,
+	0xd0ec3,
+	0xd0fc3,
+	0xd10c3,
+	0xd11c3,
+	0xd12c3,
+	0xd13c3,
+	0xd14c3,
+	0xd15c3,
+	0xd16c3,
+	0xd17c3,
+	0xd18c3,
+	0xd19c3,
+	0xd1ac3,
+	0xd1bc3,
+	0xd1cc3,
+	0xd1dc3,
+	0xd1ec3,
+	0xd1fc3,
+	0xd0023,
+	0xd0123,
+	0xd0223,
+	0xd0323,
+	0xd0423,
+	0xd0523,
+	0xd0623,
+	0xd0723,
+	0xd0823,
+	0xd0923,
+	0xd0a23,
+	0xd0b23,
+	0xd0c23,
+	0xd0d23,
+	0xd0e23,
+	0xd0f23,
+	0xd1023,
+	0xd1123,
+	0xd1223,
+	0xd1323,
+	0xd1423,
+	0xd1523,
+	0xd1623,
+	0xd1723,
+	0xd1823,
+	0xd1923,
+	0xd1a23,
+	0xd1b23,
+	0xd1c23,
+	0xd1d23,
+	0xd1e23,
+	0x800a3,
+]!
+
+const deflate_fixed_dist_rev = [
+	u8(0x0),
+	0x10,
+	0x8,
+	0x18,
+	0x4,
+	0x14,
+	0xc,
+	0x1c,
+	0x2,
+	0x12,
+	0xa,
+	0x1a,
+	0x6,
+	0x16,
+	0xe,
+	0x1e,
+	0x1,
+	0x11,
+	0x9,
+	0x19,
+	0x5,
+	0x15,
+	0xd,
+	0x1d,
+	0x3,
+	0x13,
+	0xb,
+	0x1b,
+	0x7,
+	0x17,
+]!
+
+const deflate_fixed_dist_fast = [
+	u8(0),
+	1,
+	2,
+	3,
+	4,
+	4,
+	5,
+	5,
+	6,
+	6,
+	6,
+	6,
+	7,
+	7,
+	7,
+	7,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	8,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	9,
+	10,
+	10,
+	10,
+	10,
+	10,
+	10,
+	10,
+	10,
+	10,
+	10,
+	10,
+	10,
+	10,
+	10,
+	10,
+	10,
+	11,
+	11,
+	11,
+	11,
+	11,
+	11,
+	11,
+	11,
+	11,
+	11,
+	11,
+	11,
+	11,
+	11,
+	11,
+	11,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	12,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	13,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	14,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	15,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	16,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+	17,
+]!
+
+@[inline]
+fn deflate_load_u64_le(p &u8, off int) u64 {
+	$if little_endian {
+		mut v := u64(0)
+		unsafe {
+			C.memcpy(&v, p + off, 8)
+		}
+		return v
+	} $else {
+		unsafe {
+			return u64(p[off]) | (u64(p[off + 1]) << 8) | (u64(p[off + 2]) << 16) | (u64(p[off + 3]) << 24) | (u64(p[off + 4]) << 32) | (u64(p[off + 5]) << 40) | (u64(p[off + 6]) << 48) | (u64(p[off + 7]) << 56)
+		}
+	}
+}
+
+@[inline]
+fn deflate_ctz64(x u64) int {
+	mut v := x
+	mut n := 0
+	if (v & u64(0xffffffff)) == 0 {
+		n += 32
+		v >>= 32
+	}
+	if (v & u64(0xffff)) == 0 {
+		n += 16
+		v >>= 16
+	}
+	if (v & u64(0xff)) == 0 {
+		n += 8
+		v >>= 8
+	}
+	if (v & u64(0xf)) == 0 {
+		n += 4
+		v >>= 4
+	}
+	if (v & u64(0x3)) == 0 {
+		n += 2
+		v >>= 2
+	}
+	if (v & u64(0x1)) == 0 {
+		n += 1
+	}
+	return n
+}
+
 struct BitWriter {
 mut:
 	buf     []u8
@@ -938,72 +2312,178 @@ mut:
 	bit_cnt int
 }
 
-fn (mut bw BitWriter) write_bits(val u32, n int) ! {
-	bw.bit_buf |= u64(val) << u64(bw.bit_cnt)
+fn (mut bw BitWriter) ensure_cap(extra int) ! {
+	if bw.buf.cap - bw.buf.len >= extra {
+		return
+	}
+	max_buf := max_int - 31
+	if extra > max_buf - bw.buf.len {
+		return errors.new_literal(err_output_too_large, .limit_exceeded, 'deflate output buffer overflow')
+	}
+	needed := bw.buf.len + extra
+	mut nc := if bw.buf.cap == 0 { 64 } else { bw.buf.cap }
+	for nc < needed {
+		if nc > max_buf / 2 {
+			nc = max_buf
+			break
+		}
+		nc *= 2
+	}
+	mut nb := []u8{cap: nc}
+	if bw.buf.len > 0 {
+		unsafe {
+			C.memcpy(nb.data, bw.buf.data, u64(bw.buf.len))
+			nb.len = bw.buf.len
+		}
+	}
+	unsafe {
+		old := bw.buf
+		bw.buf = nb
+		if old.cap > 0 {
+			old.free()
+		}
+	}
+}
+
+@[inline]
+fn (mut bw BitWriter) write_bits(val u64, n int) ! {
+	bw.bit_buf |= val << u64(bw.bit_cnt)
 	bw.bit_cnt += n
-	for bw.bit_cnt >= 8 {
-		append_byte(mut bw.buf, u8(bw.bit_buf & u64(0xff)))!
-		bw.bit_buf >>= 8
-		bw.bit_cnt -= 8
+	if bw.bit_cnt >= 32 {
+		bw.ensure_cap(8)!
+		$if little_endian {
+			v := u32(bw.bit_buf)
+			unsafe {
+				C.memcpy(&u8(bw.buf.data) + bw.buf.len, &v, 4)
+				bw.buf.len += 4
+			}
+			bw.bit_buf >>= 32
+			bw.bit_cnt -= 32
+		} $else {
+			for bw.bit_cnt >= 8 {
+				unsafe {
+					(&u8(bw.buf.data))[bw.buf.len] = u8(bw.bit_buf & u64(0xff))
+					bw.buf.len++
+				}
+				bw.bit_buf >>= 8
+				bw.bit_cnt -= 8
+			}
+		}
 	}
 }
 
 fn (mut bw BitWriter) flush_bits() ! {
+	bw.ensure_cap(8)!
+	for bw.bit_cnt >= 8 {
+		unsafe {
+			(&u8(bw.buf.data))[bw.buf.len] = u8(bw.bit_buf & u64(0xff))
+			bw.buf.len++
+		}
+		bw.bit_buf >>= 8
+		bw.bit_cnt -= 8
+	}
 	if bw.bit_cnt > 0 {
-		append_byte(mut bw.buf, u8(bw.bit_buf & u64(0xff)))!
+		unsafe {
+			(&u8(bw.buf.data))[bw.buf.len] = u8(bw.bit_buf & u64(0xff))
+			bw.buf.len++
+		}
 		bw.bit_buf = 0
 		bw.bit_cnt = 0
 	}
 }
 
-fn reverse_bits(code u32, len int) u32 {
-	mut r := u32(0)
-	mut c := code
-	for i := 0; i < len; i++ {
-		r = (r << 1) | (c & 1)
-		c >>= 1
-	}
-	return r
-}
-
+@[inline]
 fn write_fixed_literal(mut bw BitWriter, b u8) ! {
-	if b < 144 {
-		bw.write_bits(reverse_bits(u32(0x30) + u32(b), 8), 8)!
+	code := unsafe { (&u16(&deflate_fixed_lit_code[0]))[b] }
+	nb := unsafe { (&u8(&deflate_fixed_lit_bits[0]))[b] }
+	bw.write_bits(u64(code), int(nb))!
+}
+
+@[inline]
+fn write_fixed_match(mut bw BitWriter, match_len int, dist int) ! {
+	lp := unsafe { (&u32(&deflate_fixed_len_code[0]))[match_len] }
+	bw.write_bits(u64(lp & 0xffff), int(lp >> 16))!
+	didx := if dist <= 512 {
+		int(unsafe { (&u8(&deflate_fixed_dist_fast[0]))[dist - 1] })
 	} else {
-		bw.write_bits(reverse_bits(u32(0x190) + u32(b - 144), 9), 9)!
+		mut d := 18
+		for d < 29 && dist >= unsafe { (&int(&deflate_dist_base[0]))[d + 1] } {
+			d++
+		}
+		d
+	}
+	dcode := u64(unsafe { (&u8(&deflate_fixed_dist_rev[0]))[didx] })
+	dextra := unsafe { (&int(&deflate_dist_extra[0]))[didx] }
+	if dextra > 0 {
+		ev := u64(dist - unsafe { (&int(&deflate_dist_base[0]))[didx] })
+		bw.write_bits(dcode | (ev << 5), 5 + dextra)!
+	} else {
+		bw.write_bits(dcode, 5)!
 	}
 }
 
-fn write_fixed_match(mut bw BitWriter, match_len int, dist int) ! {
-	mut lidx := 0
-	for lidx < 28 {
-		if match_len < deflate_len_base[lidx + 1] {
+@[inline]
+fn deflate_hash3(p &u8, i int, shift u32) u32 {
+	v := unsafe { u32(p[i]) | (u32(p[i + 1]) << 8) | (u32(p[i + 2]) << 16) }
+	return (v * u32(0x1e35a7bd)) >> shift
+}
+
+@[inline]
+fn deflate_match_len_swar(p &u8, a int, b int, max_len int) int {
+	mut m := 0
+	for max_len - m >= 8 {
+		diff := deflate_load_u64_le(p, a + m) ^ deflate_load_u64_le(p, b + m)
+		if diff != 0 {
+			return m + (deflate_ctz64(diff) >> 3)
+		}
+		m += 8
+	}
+	for m < max_len && unsafe { p[a + m] == p[b + m] } {
+		m++
+	}
+	return m
+}
+
+@[inline]
+fn deflate_find_best_match(p &u8, len int, pos int, cur_init int, prev &int, max_chain int, start_best int, nice_len int) (int, int) {
+	mut best_len := start_best
+	mut best_dist := 0
+	mut max_mlen := len - pos
+	if max_mlen > 258 {
+		max_mlen = 258
+	}
+	if max_mlen <= best_len {
+		return 0, 0
+	}
+	mut cur := cur_init
+	mut steps := 0
+	mut sentinel := if best_len >= 3 { unsafe { p[pos + best_len] } } else { u8(0) }
+	for cur >= 0 && steps < max_chain {
+		dist := pos - cur
+		if dist <= 0 || dist > 32768 {
 			break
 		}
-		lidx++
-	}
-	sym := 257 + lidx
-	if sym < 280 {
-		bw.write_bits(reverse_bits(u32(sym - 256), 7), 7)!
-	} else {
-		bw.write_bits(reverse_bits(u32(0xc0) + u32(sym - 280), 8), 8)!
-	}
-	lextra := deflate_len_extra[lidx]
-	if lextra > 0 {
-		bw.write_bits(u32(match_len - deflate_len_base[lidx]), lextra)!
-	}
-	mut didx := 0
-	for didx < 29 {
-		if dist < deflate_dist_base[didx + 1] {
+		if best_len < 3 || unsafe { p[cur + best_len] == sentinel } {
+			if unsafe { p[cur] == p[pos] && p[cur + 1] == p[pos + 1] && p[cur + 2] == p[pos + 2] } {
+				mlen := 3 + deflate_match_len_swar(p, cur + 3, pos + 3, max_mlen - 3)
+				if mlen > best_len {
+					best_len = mlen
+					best_dist = dist
+					if best_len >= nice_len || best_len >= max_mlen {
+						break
+					}
+					sentinel = unsafe { p[pos + best_len] }
+				}
+			}
+		}
+		next_cur := unsafe { prev[cur & 32767] }
+		if next_cur >= cur {
 			break
 		}
-		didx++
+		cur = next_cur
+		steps++
 	}
-	bw.write_bits(reverse_bits(u32(didx), 5), 5)!
-	dextra := deflate_dist_extra[didx]
-	if dextra > 0 {
-		bw.write_bits(u32(dist - deflate_dist_base[didx]), dextra)!
-	}
+	return best_len, best_dist
 }
 
 fn deflate_stored(data []u8, mut out []u8) ! {
@@ -1029,14 +2509,21 @@ fn deflate_stored(data []u8, mut out []u8) ! {
 		append_byte(mut out, u8(u >> 8))!
 		append_byte(mut out, u8(nu & 0xff))!
 		append_byte(mut out, u8(nu >> 8))!
-		append_slice(mut out, data[pos..pos + chunk])!
+		// Unmanaged read-only view avoids mutating shared input's array has_slices header under TSan.
+		chunk_view := unsafe { (&u8(data.data) + pos).vbytes(chunk) }
+		append_slice(mut out, chunk_view)!
 		pos += chunk
 	}
 }
 
 fn deflate_raw(data []u8, level Level) ![]u8 {
 	if level == .store {
-		mut out := []u8{cap: data.len + 16}
+		blocks := if data.len == 0 { u64(1) } else { (u64(data.len) + 65534) / 65535 }
+		cap_needed := u64(data.len) + blocks * 5 + 8
+		if cap_needed > u64(max_int - 31) {
+			return errors.new_literal(err_output_too_large, .limit_exceeded, 'deflate stored buffer overflow')
+		}
+		mut out := []u8{cap: int(cap_needed)}
 		mut ok := false
 		defer {
 			if !ok {
@@ -1047,8 +2534,12 @@ fn deflate_raw(data []u8, level Level) ![]u8 {
 		ok = true
 		return out
 	}
+	mut init_cap := if data.len > 64 { data.len } else { 64 }
+	if init_cap > max_int - 31 {
+		init_cap = max_int - 31
+	}
 	mut bw := BitWriter{
-		buf: []u8{cap: if data.len > 64 { data.len } else { 64 }}
+		buf: []u8{cap: init_cap}
 	}
 	mut ok := false
 	defer {
@@ -1057,79 +2548,182 @@ fn deflate_raw(data []u8, level Level) ![]u8 {
 		}
 	}
 	if data.len == 0 {
-		bw.write_bits(1, 1)!
-		bw.write_bits(1, 2)!
+		bw.write_bits(3, 3)! // BFINAL = 1, BTYPE = 01
+		bw.write_bits(0, 7)! // EOB
+		bw.flush_bits()!
+		ok = true
+		return bw.buf
+	}
+	bw.write_bits(3, 3)! // BFINAL = 1, BTYPE = 01 (fixed Huffman)
+
+	p := unsafe { &u8(data.data) }
+	n := data.len
+	if n < 3 {
+		for i := 0; i < n; i++ {
+			write_fixed_literal(mut bw, unsafe { p[i] })!
+		}
 		bw.write_bits(0, 7)!
 		bw.flush_bits()!
 		ok = true
 		return bw.buf
 	}
-	bw.write_bits(1, 1)! // BFINAL = 1
-	bw.write_bits(1, 2)! // BTYPE = 01 (fixed Huffman)
 
-	mut head := []i32{len: 8192, init: -1}
+	// Bounded pointer-width working tables: scaled down for small inputs, capped at
+	// 16K hash heads + 32K circular window (384 KiB constant peak RAM on 64-bit).
+	hash_bits := if n < 1024 {
+		u32(10)
+	} else if n < 8192 {
+		u32(12)
+	} else {
+		u32(14)
+	}
+	hash_shift := u32(32) - hash_bits
+	head_len := int(u32(1) << hash_bits)
+	prev_len := if n < 32768 { n } else { 32768 }
+	mut head := []int{len: head_len, init: -1}
 	defer {
 		unsafe { head.free() }
 	}
-	mut prev := []i32{len: data.len, init: -1}
+	mut prev := []int{len: prev_len, init: -1}
 	defer {
 		unsafe { prev.free() }
 	}
-	max_chain := if level == .balanced { 16 } else { 2 }
-	mut i := 0
-	for i < data.len {
-		mut best_len := 0
-		mut best_dist := 0
-		if data.len - i >= 3 {
-			h := ((u32(data[i]) << 10) ^ (u32(data[i + 1]) << 5) ^ u32(data[i + 2])) & u32(8191)
-			mut cur := head[h]
-			prev[i] = cur
-			head[h] = i32(i)
-			mut steps := 0
-			for cur >= 0 && steps < max_chain {
-				dist := i - int(cur)
-				if dist > 32768 {
-					break
+	hp := unsafe { &int(head.data) }
+	pp := unsafe { &int(prev.data) }
+
+	if level == .fast {
+		// Greedy bounded-chain LZ77 (max_chain = 4, nice_len = 258).
+		mut i := 0
+		for i < n {
+			mut best_len := 0
+			mut best_dist := 0
+			if n - i >= 3 {
+				h := deflate_hash3(p, i, hash_shift)
+				cur := unsafe { hp[h] }
+				unsafe {
+					pp[i & 32767] = cur
+					hp[h] = i
 				}
-				mut mlen := 0
-				max_mlen := if data.len - i < 258 { data.len - i } else { 258 }
-				for mlen < max_mlen && data[int(cur) + mlen] == data[i + mlen] {
-					mlen++
+				if cur >= 0 {
+					best_len, best_dist = deflate_find_best_match(p, n, i, cur, pp, 4, 2, 258)
 				}
-				if mlen >= 3 && mlen > best_len {
-					best_len = mlen
-					best_dist = dist
-					if mlen == 258 {
-						break
-					}
-				}
-				cur = prev[cur]
-				steps++
 			}
-		}
-		if best_len >= 3 {
-			write_fixed_match(mut bw, best_len, best_dist)!
-			end := i + best_len
-			i++
-			for i < end {
-				if data.len - i >= 3 {
-					h2 := ((u32(data[i]) << 10) ^ (u32(data[i + 1]) << 5) ^ u32(data[i + 2])) & u32(8191)
-					prev[i] = head[h2]
-					head[h2] = i32(i)
+			if best_len >= 3 {
+				write_fixed_match(mut bw, best_len, best_dist)!
+				end := i + best_len
+				i++
+				if best_len <= 32 {
+					for i < end {
+						if n - i >= 3 {
+							h2 := deflate_hash3(p, i, hash_shift)
+							unsafe {
+								pp[i & 32767] = hp[h2]
+								hp[h2] = i
+							}
+						}
+						i++
+					}
+				} else {
+					if end >= 2 && n - (end - 2) >= 3 {
+						h2 := deflate_hash3(p, end - 2, hash_shift)
+						unsafe {
+							pp[(end - 2) & 32767] = hp[h2]
+							hp[h2] = end - 2
+						}
+					}
+					if end >= 1 && n - (end - 1) >= 3 {
+						h3 := deflate_hash3(p, end - 1, hash_shift)
+						unsafe {
+							pp[(end - 1) & 32767] = hp[h3]
+							hp[h3] = end - 1
+						}
+					}
+					i = end
 				}
+			} else {
+				write_fixed_literal(mut bw, unsafe { p[i] })!
 				i++
 			}
-		} else {
-			write_fixed_literal(mut bw, data[i])!
-			i++
+		}
+	} else {
+		// .balanced: bounded-chain LZ77 (max_chain = 24) + lazy matching (lazy_max = 64).
+		max_chain := 24
+		lazy_max := 64
+		nice_len := 258
+		mut i := 0
+		for i < n {
+			mut best_len := 0
+			mut best_dist := 0
+			if n - i >= 3 {
+				h := deflate_hash3(p, i, hash_shift)
+				cur := unsafe { hp[h] }
+				unsafe {
+					pp[i & 32767] = cur
+					hp[h] = i
+				}
+				if cur >= 0 {
+					best_len, best_dist = deflate_find_best_match(p, n, i, cur, pp, max_chain, 2,
+						nice_len)
+				}
+			}
+			if best_len < 3 {
+				write_fixed_literal(mut bw, unsafe { p[i] })!
+				i++
+				continue
+			}
+			mut cur_i := i
+			mut cur_len := best_len
+			mut cur_dist := best_dist
+			mut inserted_next := false
+			for cur_len < lazy_max && n - cur_i >= 4 {
+				ni := cur_i + 1
+				nh := deflate_hash3(p, ni, hash_shift)
+				ncur := unsafe { hp[nh] }
+				unsafe {
+					pp[ni & 32767] = ncur
+					hp[nh] = ni
+				}
+				inserted_next = true
+				lazy_chain := if cur_len >= 8 { max_chain >> 1 } else { max_chain }
+				nlen, ndist := if ncur >= 0 {
+					deflate_find_best_match(p, n, ni, ncur, pp, lazy_chain, cur_len, nice_len)
+				} else {
+					0, 0
+				}
+				if nlen > cur_len {
+					write_fixed_literal(mut bw, unsafe { p[cur_i] })!
+					cur_i = ni
+					cur_len = nlen
+					cur_dist = ndist
+					inserted_next = false
+				} else {
+					break
+				}
+			}
+			write_fixed_match(mut bw, cur_len, cur_dist)!
+			end := cur_i + cur_len
+			mut k := cur_i + (if inserted_next { 2 } else { 1 })
+			for k < end {
+				if n - k >= 3 {
+					hk := deflate_hash3(p, k, hash_shift)
+					unsafe {
+						pp[k & 32767] = hp[hk]
+						hp[hk] = k
+					}
+				}
+				k++
+			}
+			i = end
 		}
 	}
 	bw.write_bits(0, 7)! // EOB symbol 256 (7 zero bits)
 	bw.flush_bits()!
 
-	if level == .balanced && data.len <= 65535 && bw.buf.len > data.len + 5 {
+	stored_blocks := (u64(data.len) + 65534) / 65535
+	stored_len := u64(data.len) + stored_blocks * 5
+	if level == .balanced && u64(bw.buf.len) > stored_len && stored_len <= u64(max_int - 39) {
 		unsafe { bw.buf.free() }
-		bw.buf = []u8{cap: data.len + 16}
+		bw.buf = []u8{cap: int(stored_len) + 8}
 		deflate_stored(data, mut bw.buf)!
 	}
 	ok = true
@@ -1140,6 +2734,9 @@ fn deflate_zlib(data []u8, level Level) ![]u8 {
 	mut raw := deflate_raw(data, level)!
 	defer {
 		unsafe { raw.free() }
+	}
+	if raw.len > max_int - 37 {
+		return errors.new_literal(err_output_too_large, .limit_exceeded, 'zlib output buffer overflow')
 	}
 	mut out := []u8{cap: raw.len + 6}
 	mut ok := false
@@ -1164,6 +2761,9 @@ fn deflate_gzip(data []u8, level Level) ![]u8 {
 	mut raw := deflate_raw(data, level)!
 	defer {
 		unsafe { raw.free() }
+	}
+	if raw.len > max_int - 49 {
+		return errors.new_literal(err_output_too_large, .limit_exceeded, 'gzip output buffer overflow')
 	}
 	mut out := []u8{cap: raw.len + 18}
 	mut ok := false

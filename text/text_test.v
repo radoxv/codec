@@ -1147,20 +1147,36 @@ fn test_u18_override_table_invariants() {
 	// Explicit negative entries present and effective
 	assert ucd_lookup_range_override(unsafe { &u64(&ucd_u18_prepend_overrides[0]) }, ucd_u18_prepend_overrides.len,
 		0x11a3a) == -1
-	assert ucd_is_prepend_for(0x11a3a, .u16_0)
-	assert !ucd_is_prepend_for(0x11a3a, .u18_0)
+	assert ucd_range_for(unsafe { &u64(&ucd_prepend_ranges[0]) }, ucd_prepend_ranges.len,
+		unsafe { &u64(&ucd_u18_prepend_overrides[0]) }, ucd_u18_prepend_overrides.len, 0x11a3a,
+		.u16_0)
+	assert !ucd_range_for(unsafe { &u64(&ucd_prepend_ranges[0]) }, ucd_prepend_ranges.len,
+		unsafe { &u64(&ucd_u18_prepend_overrides[0]) }, ucd_u18_prepend_overrides.len, 0x11a3a,
+		.u18_0)
 
 	assert ucd_lookup_range_override(unsafe { &u64(&ucd_u18_ext_picto_overrides[0]) },
 		ucd_u18_ext_picto_overrides.len, 0x2605) == -1
-	assert ucd_is_extended_pictographic_for(0x2605, .u16_0)
-	assert !ucd_is_extended_pictographic_for(0x2605, .u18_0)
+	assert ucd_range_for(unsafe { &u64(&ucd_ext_picto_ranges[0]) }, ucd_ext_picto_ranges.len,
+		unsafe { &u64(&ucd_u18_ext_picto_overrides[0]) }, ucd_u18_ext_picto_overrides.len, 0x2605,
+		.u16_0)
+	assert !ucd_range_for(unsafe { &u64(&ucd_ext_picto_ranges[0]) }, ucd_ext_picto_ranges.len,
+		unsafe { &u64(&ucd_u18_ext_picto_overrides[0]) }, ucd_u18_ext_picto_overrides.len, 0x2605,
+		.u18_0)
 
 	assert ucd_lookup_range_override(unsafe { &u64(&ucd_u18_incb_extend_overrides[0]) },
 		ucd_u18_incb_extend_overrides.len, 0x1039) == -1
-	assert ucd_is_incb_extend_for(0x1039, .u16_0)
-	assert !ucd_is_incb_extend_for(0x1039, .u18_0)
-	assert !ucd_is_incb_linker_for(0x1039, .u16_0)
-	assert ucd_is_incb_linker_for(0x1039, .u18_0)
+	assert ucd_range_for(unsafe { &u64(&ucd_incb_extend_ranges[0]) }, ucd_incb_extend_ranges.len,
+		unsafe { &u64(&ucd_u18_incb_extend_overrides[0]) }, ucd_u18_incb_extend_overrides.len,
+		0x1039, .u16_0)
+	assert !ucd_range_for(unsafe { &u64(&ucd_incb_extend_ranges[0]) }, ucd_incb_extend_ranges.len,
+		unsafe { &u64(&ucd_u18_incb_extend_overrides[0]) }, ucd_u18_incb_extend_overrides.len,
+		0x1039, .u18_0)
+	assert !ucd_range_for(unsafe { &u64(&ucd_incb_linker_ranges[0]) }, ucd_incb_linker_ranges.len,
+		unsafe { &u64(&ucd_u18_incb_linker_overrides[0]) }, ucd_u18_incb_linker_overrides.len,
+		0x1039, .u16_0)
+	assert ucd_range_for(unsafe { &u64(&ucd_incb_linker_ranges[0]) }, ucd_incb_linker_ranges.len,
+		unsafe { &u64(&ucd_u18_incb_linker_overrides[0]) }, ucd_u18_incb_linker_overrides.len,
+		0x1039, .u18_0)
 }
 
 fn assert_norm_profile_eq(input string, form NormalizationForm, profile UnicodeProfile, expected string, lim TextLimits) {

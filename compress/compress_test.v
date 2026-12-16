@@ -1433,3 +1433,164 @@ fn test_snappy_streaming_cumulative_limits_across_drains() {
 	}
 	assert bytes.equal_bytes(ok_out3, payload)
 }
+
+fn test_deflate_circular_window_lazy_matching_and_large_incompressible() {
+	lim := Limits{
+		max_input_bytes:       512 * 1024
+		max_output_bytes:      512 * 1024
+		max_expansion_ratio:   1000
+		min_ratio_check_bytes: 64
+		max_memory_bytes:      1024 * 1024
+		max_dictionary_bytes:  4096
+	}
+	// 1. 96 KiB structured payload crossing multiple 32 KiB circular-window wrap boundaries
+	mut structured := []u8{len: 98304}
+	defer {
+		unsafe { structured.free() }
+	}
+	pat := '{"sensor":"node-123","reading":42.75,"status":"ok","msg":"lazy-match-boundary"}\n'
+	for i := 0; i < structured.len; i++ {
+		mut b := pat[i % pat.len]
+		if (i & 255) == 0 {
+			b = u8(`0` + ((i >> 8) % 10))
+		}
+		structured[i] = b
+	}
+	mut algos := [Algorithm.deflate, .zlib, .gzip]
+	mut levels := [Level.store, .fast, .balanced]
+	defer {
+		unsafe {
+			algos.free()
+			levels.free()
+		}
+	}
+	for algo in algos {
+		mut fast_len := 0
+		mut bal_len := 0
+		for lvl in levels {
+			mut enc := encode(structured, algo, lvl, lim) or {
+				errors.destroy_error(err)
+				assert false
+				return
+			}
+			if lvl == .fast {
+				fast_len = enc.len()
+			} else if lvl == .balanced {
+				bal_len = enc.len()
+			}
+			mut dec := decode(enc.bytes(), algo, lim) or {
+				enc.destroy()
+				errors.destroy_error(err)
+				assert false
+				return
+			}
+			assert bytes.equal_bytes(dec.bytes(), structured)
+			dec.destroy()
+			enc.destroy()
+		}
+		assert bal_len <= fast_len
+	}
+
+	// 2. 96 KiB high-entropy random payload -> multi-block stored fallback in .balanced
+	mut rnd := []u8{len: 98304}
+	defer {
+		unsafe { rnd.free() }
+	}
+	mut s := u64(0x9e3779b97f4a7c15)
+	for i := 0; i < rnd.len; i++ {
+		s += u64(0x9e3779b97f4a7c15)
+		mut z := s
+		z = (z ^ (z >> 30)) * u64(0xbf58476d1ce4e5b9)
+		z = (z ^ (z >> 27)) * u64(0x94d049bb133111eb)
+		rnd[i] = u8((z ^ (z >> 31)) & 0xff)
+	}
+	mut enc_rnd := encode(rnd, .deflate, .balanced, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		enc_rnd.destroy()
+	}
+	// Multi-block stored fallback caps overhead at 5 bytes per 65535-byte block (10 bytes for 96 KiB).
+	assert enc_rnd.len() <= rnd.len + 10
+	mut dec_rnd := decode(enc_rnd.bytes(), .deflate, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		dec_rnd.destroy()
+	}
+	assert bytes.equal_bytes(dec_rnd.bytes(), rnd)
+}
+
+fn deflate_concurrent_encode_worker(shared_in &[]u8, lim Limits) int {
+	for _ in 0 .. 4 {
+		mut s_enc := encode(*shared_in, .deflate, .store, lim) or {
+			errors.destroy_error(err)
+			return 1
+		}
+		mut s_dec := decode(s_enc.bytes(), .deflate, lim) or {
+			s_enc.destroy()
+			errors.destroy_error(err)
+			return 2
+		}
+		s_ok := bytes.equal_bytes(s_dec.bytes(), *shared_in)
+		s_dec.destroy()
+		s_enc.destroy()
+		if !s_ok {
+			return 3
+		}
+		mut b_enc := encode(*shared_in, .deflate, .balanced, lim) or {
+			errors.destroy_error(err)
+			return 4
+		}
+		mut b_dec := decode(b_enc.bytes(), .deflate, lim) or {
+			b_enc.destroy()
+			errors.destroy_error(err)
+			return 5
+		}
+		b_ok := bytes.equal_bytes(b_dec.bytes(), *shared_in)
+		b_dec.destroy()
+		b_enc.destroy()
+		if !b_ok {
+			return 6
+		}
+	}
+	return 0
+}
+
+fn test_deflate_concurrent_readonly_stored_and_balanced_tsan() {
+	lim := Limits{
+		max_input_bytes:       256 * 1024
+		max_output_bytes:      256 * 1024
+		max_expansion_ratio:   1000
+		min_ratio_check_bytes: 64
+		max_memory_bytes:      512 * 1024
+		max_dictionary_bytes:  4096
+	}
+	// Shared previously-unsliced 70 KiB incompressible input (>65535B triggers multi-block stored fallback)
+	mut rnd := []u8{len: 71680}
+	defer {
+		unsafe { rnd.free() }
+	}
+	mut s := u64(0x13579bdf2468ace0)
+	for i := 0; i < rnd.len; i++ {
+		s += u64(0x9e3779b97f4a7c15)
+		mut z := s
+		z = (z ^ (z >> 30)) * u64(0xbf58476d1ce4e5b9)
+		z = (z ^ (z >> 27)) * u64(0x94d049bb133111eb)
+		rnd[i] = u8((z ^ (z >> 31)) & 0xff)
+	}
+	mut threads := []thread int{cap: 4}
+	defer {
+		unsafe { threads.free() }
+	}
+	for _ in 0 .. 4 {
+		threads << spawn deflate_concurrent_encode_worker(&rnd, lim)
+	}
+	for t in threads {
+		assert t.wait() == 0
+	}
+}

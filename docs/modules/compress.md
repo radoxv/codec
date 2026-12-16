@@ -21,7 +21,7 @@ across Linux and Windows, `codec.compress` implements **five standard,
 widely interoperable wire formats** directly in leak-free pure V — inventing
 **zero** custom compression formats:
 
-1. **`.deflate`** — RFC 1951 raw DEFLATE (stored, fixed Huffman, and dynamic Huffman inflate; LZ77 + stored/fixed Huffman deflate).
+1. **`.deflate`** — RFC 1951 raw DEFLATE (stored, fixed Huffman, and dynamic Huffman inflate; bounded-memory 32 KiB circular-window LZ77 with precomputed fixed-Huffman tables, greedy `.fast` and lazy-matching `.balanced` modes, plus `.balanced` multi-block stored fallback for incompressible streams).
 2. **`.zlib`** — RFC 1950 zlib container (CMF/FLG header verification + RFC 1951 DEFLATE + Adler-32 checksum).
 3. **`.gzip`** — RFC 1952 gzip container (header validation + RFC 1951 DEFLATE + IEEE CRC-32 + ISIZE verification).
 4. **`.lz4_frame`** — Official LZ4 Frame Format v1.6.1 (magic `0x184D2204`, header/content xxHash32 checksums, independent blocks, optional 64 KiB prefix `Dictionary` with `DictID`).
