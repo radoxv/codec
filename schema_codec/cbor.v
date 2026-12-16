@@ -206,14 +206,12 @@ fn measure_cbor_record(c &CompiledCodec, rec &Record, elem_count int) !int {
 		}
 	}
 	if c.unknown == .preserve {
+		mut skip_counter := CborSkipCounter{}
 		for i := 0; i < rec.unknowns.len; i++ {
 			u := rec.unknowns[i]
-			if c.determinism == .canonical {
-				mut counter := CborSkipCounter{}
-				end_pos := cbor_skip_item(u.raw, 0, 1, c.limits, .canonical, mut counter)!
-				if end_pos != u.raw.len {
-					return errors.new_literal(err_corrupt_wire, .corrupt, 'trailing bytes in unknown cbor item')
-				}
+			end_pos := cbor_skip_item(u.raw, 0, 1, c.limits, c.determinism, mut skip_counter)!
+			if end_pos != u.raw.len {
+				return errors.new_literal(err_corrupt_wire, .corrupt, 'trailing bytes in unknown cbor item')
 			}
 			total += u64(cbor_arg_len(u64(u.field_id))) + u64(u.raw.len)
 			if total > c.limits.max_frame_bytes {
@@ -339,6 +337,9 @@ fn cbor_read_head(src []u8, pos int, determinism DeterminismPolicy) !(u8, u8, u6
 			return errors.new_literal(err_corrupt_wire, .corrupt, 'unexpected EOF reading cbor 1-byte arg')
 		}
 		v := u64(src[pos + 1])
+		if major == 7 && v < 32 {
+			return errors.new_literal(err_corrupt_wire, .corrupt, 'invalid 1-byte cbor simple value < 32')
+		}
 		if determinism == .canonical && v <= 23 {
 			return errors.new_literal(err_non_canonical, .corrupt, 'non-canonical 1-byte cbor integer')
 		}
@@ -438,6 +439,10 @@ fn cbor_skip_item(src []u8, pos int, depth int, limits codec.Limits, determinism
 					}
 					if src[p] == 0xff {
 						return p + 1
+					}
+					counter.count++
+					if counter.count > limits.max_elements {
+						return errors.new_literal(err_limit_exceeded, .limit_exceeded, 'cbor chunk count exceeds max_elements')
 					}
 					cm, cai, carg, np := cbor_read_head(src, p, determinism)!
 					if cm != major || cai == 31 {
@@ -619,6 +624,7 @@ fn decode_cbor_record(c &CompiledCodec, src []u8, mut values []RecordValue, mut 
 	mut prev_fid := u64(0)
 	mut has_prev_fid := false
 	mut entry_idx := u64(0)
+	mut skip_counter := CborSkipCounter{}
 	for {
 		if is_indef {
 			if pos >= src.len {
@@ -785,8 +791,7 @@ fn decode_cbor_record(c &CompiledCodec, src []u8, mut values []RecordValue, mut 
 			}
 			push_u32_bounded(mut seen_unk, fid, c.limits.max_elements)!
 			item_start := pos
-			mut counter := CborSkipCounter{}
-			pos = cbor_skip_item(src, item_start, 1, c.limits, c.determinism, mut counter)!
+			pos = cbor_skip_item(src, item_start, 1, c.limits, c.determinism, mut skip_counter)!
 			match c.unknown {
 				.reject {
 					return errors.new_literal(err_unknown_field, .invalid_input, 'unknown field in cbor map')

@@ -13,6 +13,7 @@ mut:
 }
 
 type LayoutOracleFn = fn (&u64)
+type HeaderGuardsFn = fn () i32
 
 fn mock_free_callback(ptr voidptr, len u64, ctx voidptr) {
 	if ctx == unsafe { nil } {
@@ -597,6 +598,48 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 	out->ptr = NULL;
 	return 0;
 }
+
+static int32_t g_sentinel_calls = 0;
+static int32_t g_free_calls = 0;
+
+static int32_t codec_test_never_call(const CodecAbiArg* args, int32_t argc, CodecAbiArg* out, void* ctx) {
+	(void)args;
+	(void)argc;
+	(void)out;
+	(void)ctx;
+	g_sentinel_calls++;
+	return 99;
+}
+
+static void codec_test_free_cb(void* ptr, uint64_t len, void* ctx) {
+	(void)ptr;
+	(void)len;
+	(void)ctx;
+	g_free_calls++;
+}
+
+CODEC_TEST_EXPORT int32_t codec_test_header_guards(void) {
+	CodecAbiDescriptor desc;
+	CodecAbiArg out;
+	CodecAbiArg arg;
+	g_sentinel_calls = 0;
+	g_free_calls = 0;
+	arg.tag = CODEC_ABI_TAG_I32;
+	arg.reserved = 0;
+	arg.bits = 1;
+	arg.ptr = NULL;
+	if (codec_abi_invoke_probe(NULL, &desc) != -1) return 1;
+	if (codec_abi_invoke_probe((void*)&desc, NULL) != -1) return 2;
+	if (codec_abi_invoke_call(NULL, &arg, 1, &out, NULL) != -1) return 3;
+	if (codec_abi_invoke_call(codec_test_never_call, &arg, -1, &out, NULL) != -1) return 4;
+	if (codec_abi_invoke_call(codec_test_never_call, NULL, 1, &out, NULL) != -1) return 5;
+	if (codec_abi_invoke_call(codec_test_never_call, &arg, 1, NULL, NULL) != -1) return 6;
+	if (g_sentinel_calls != 0) return 7;
+	codec_abi_invoke_free(NULL, NULL, 0, NULL);
+	codec_abi_invoke_free(codec_test_free_cb, NULL, 0, NULL);
+	if (g_free_calls != 1) return 8;
+	return 0;
+}
 '
 		interop_dir := os.dir(@FILE)
 		defer {
@@ -705,7 +748,7 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 				assert false
 				return
 			}
-			cmd := 'gcc -shared -fPIC -O2 -Wall -Wextra -I"${interop_dir}" "${c_path}" -o "${lib_path}"'
+			cmd := 'gcc -std=c11 -shared -fPIC -O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Wstrict-prototypes -Wundef -Werror -I"${interop_dir}" "${c_path}" -o "${lib_path}"'
 			defer {
 				unsafe {
 					cmd.free()
@@ -812,6 +855,16 @@ CODEC_TEST_EXPORT int32_t codec_test_add(const CodecAbiArg* args, int32_t argc, 
 			return
 		}
 		call_add_and_check(&cf, c_add, 42)
+
+		// Verify C header inline null/negative-argc guards
+		guards_sym := h.resolve_symbol('codec_test_header_guards') or {
+			errors.destroy_error(err)
+			h.destroy()
+			assert false
+			return
+		}
+		guards_fn := HeaderGuardsFn(guards_sym)
+		assert guards_fn() == 0
 
 		h.close() or {
 			errors.destroy_error(err)
@@ -944,6 +997,188 @@ fn test_abi_arg_checked_extractor_rejections() {
 		assert false
 	} else {
 		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+}
+
+fn foreign_return_bad_bytes(args &AbiArg, argc i32, out &AbiArg, ctx voidptr) i32 {
+	_ = args
+	_ = argc
+	_ = ctx
+	unsafe {
+		*out = AbiArg{
+			tag:  u32(AbiTag.bytes_t)
+			bits: 64
+			ptr:  nil
+		}
+	}
+	return 0
+}
+
+fn foreign_return_bad_scalar_ptr(args &AbiArg, argc i32, out &AbiArg, ctx voidptr) i32 {
+	_ = args
+	_ = argc
+	unsafe {
+		*out = AbiArg{
+			tag:  u32(AbiTag.i32_t)
+			bits: 7
+			ptr:  &u8(ctx)
+		}
+	}
+	return 0
+}
+
+fn foreign_return_bad_i32_high_bits(args &AbiArg, argc i32, out &AbiArg, ctx voidptr) i32 {
+	_ = args
+	_ = argc
+	_ = ctx
+	unsafe {
+		*out = AbiArg{
+			tag:  u32(AbiTag.i32_t)
+			bits: u64(0xffffffffffffffff)
+			ptr:  nil
+		}
+	}
+	return 0
+}
+
+fn foreign_return_bad_f32_high_bits(args &AbiArg, argc i32, out &AbiArg, ctx voidptr) i32 {
+	_ = args
+	_ = argc
+	_ = ctx
+	unsafe {
+		*out = AbiArg{
+			tag:  u32(AbiTag.f32_t)
+			bits: u64(0x1_3f80_0000)
+			ptr:  nil
+		}
+	}
+	return 0
+}
+
+fn test_interop_overlap_and_call_frame_abi_boundaries() {
+	// Overlapping src/dst in to_c_nul_terminated_into must not trigger memcpy-param-overlap UB.
+	mut overlap_buf := [u8(`x`), `a`, `b`, `c`, `y`, `z`]
+	defer {
+		unsafe {
+			overlap_buf.free()
+		}
+	}
+	overlap_src := unsafe { (&u8(overlap_buf.data) + 1).vbytes(3) }
+	wrote := to_c_nul_terminated_into(overlap_src, mut overlap_buf) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert wrote == 4
+	assert overlap_buf[0] == `a` && overlap_buf[1] == `b` && overlap_buf[2] == `c`
+		&& overlap_buf[3] == 0
+
+	// Overlapping dst in ForeignBuffer.copy_into must not trigger memcpy-param-overlap UB.
+	mut rec := FreeRecord{}
+	mut fb_buf := [u8(`1`), `2`, `3`, `4`, `5`]
+	defer {
+		unsafe {
+			fb_buf.free()
+		}
+	}
+	mut fb := adopt_foreign_buffer(unsafe { &u8(fb_buf.data) + 1 }, 3, mock_free_callback,
+		&rec, 64) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		fb.destroy()
+	}
+	copied := fb.copy_into(mut fb_buf) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert copied == 3 && fb_buf[0] == `2` && fb_buf[1] == `3` && fb_buf[2] == `4`
+
+	// new_call_frame must reject max_args > max_i32 before allocating or truncating argc.
+	if sizeof(int) > 4 {
+		over_i32 := int(u64(2147483648))
+		assert over_i32 > 0
+		if mut bad_cf := new_call_frame(over_i32) {
+			bad_cf.destroy()
+			assert false
+		} else {
+			assert errors.code_of(err) == err_invalid_policy
+			errors.destroy_error(err)
+		}
+	}
+
+	// CallFrame.push must reject malformed AbiArg layout invariants atomically.
+	mut cf := new_call_frame(4) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		cf.destroy()
+	}
+	if _ := cf.push(AbiArg{
+		tag:  u32(AbiTag.bytes_t)
+		bits: 16
+		ptr:  unsafe { nil }
+	})
+	{
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	mut marker := u8(9)
+	if _ := cf.push(AbiArg{
+		tag:  u32(AbiTag.i32_t)
+		bits: 5
+		ptr:  &marker
+	})
+	{
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	if _ := cf.push(AbiArg{
+		tag:  u32(AbiTag.u32_t)
+		bits: u64(0x1_0000_0001)
+		ptr:  unsafe { nil }
+	})
+	{
+		assert false
+	} else {
+		assert errors.code_of(err) == err_invalid_policy
+		errors.destroy_error(err)
+	}
+	assert cf.len() == 0
+
+	// CallFrame.call must reject malformed AbiArg outputs returned by foreign code.
+	if _ := cf.call(foreign_return_bad_bytes, unsafe { nil }) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_foreign_call_failed
+		errors.destroy_error(err)
+	}
+	if _ := cf.call(foreign_return_bad_scalar_ptr, &marker) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_foreign_call_failed
+		errors.destroy_error(err)
+	}
+	if _ := cf.call(foreign_return_bad_i32_high_bits, unsafe { nil }) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_foreign_call_failed
+		errors.destroy_error(err)
+	}
+	if _ := cf.call(foreign_return_bad_f32_high_bits, unsafe { nil }) {
+		assert false
+	} else {
+		assert errors.code_of(err) == err_foreign_call_failed
 		errors.destroy_error(err)
 	}
 }

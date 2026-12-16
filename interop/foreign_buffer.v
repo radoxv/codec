@@ -80,7 +80,7 @@ pub fn (b &ForeignBuffer) copy_into(mut dst []u8) !int {
 		return 0
 	}
 	unsafe {
-		vmemcpy(dst.data, b.ptr, int(b.byte_len))
+		vmemmove(dst.data, b.ptr, int(b.byte_len))
 	}
 	return int(b.byte_len)
 }

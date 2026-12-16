@@ -1594,3 +1594,332 @@ fn test_deflate_concurrent_readonly_stored_and_balanced_tsan() {
 		assert t.wait() == 0
 	}
 }
+
+fn build_lz4_64k_test_frame(blk []u8) []u8 {
+	mut frame := []u8{cap: blk.len + 16}
+	frame << u8(0x04)
+	frame << u8(0x22)
+	frame << u8(0x4d)
+	frame << u8(0x18)
+	frame << u8(0x60)
+	frame << u8(0x40)
+	frame << u8(0x82)
+	blen := u32(blk.len)
+	frame << u8(blen & 0xff)
+	frame << u8((blen >> 8) & 0xff)
+	frame << u8((blen >> 16) & 0xff)
+	frame << u8((blen >> 24) & 0xff)
+	for b in blk {
+		frame << b
+	}
+	for _ in 0 .. 4 {
+		frame << u8(0)
+	}
+	return frame
+}
+
+fn test_lz4_max_block_size_and_final_token_spec() {
+	lim := Limits{
+		max_input_bytes:       100000
+		max_output_bytes:      200000
+		max_expansion_ratio:   1000
+		min_ratio_check_bytes: 100000
+		max_memory_bytes:      262144
+		max_dictionary_bytes:  4096
+	}
+
+	// Positive control: BD=0x40 (64 KiB max block size) with exact 65536 decoded bytes:
+	// 1 literal 'A' + match(65530 = 19 + 256*255 + 231) + 5 trailing literals 'AAAAA' = 65536.
+	mut blk_exact := []u8{cap: 280}
+	defer {
+		unsafe { blk_exact.free() }
+	}
+	blk_exact << u8(0x1f)
+	blk_exact << u8(`A`)
+	blk_exact << u8(0x01)
+	blk_exact << u8(0x00)
+	for _ in 0 .. 256 {
+		blk_exact << u8(255)
+	}
+	blk_exact << u8(231)
+	blk_exact << u8(0x50)
+	for _ in 0 .. 5 {
+		blk_exact << u8(`A`)
+	}
+	frame_exact := build_lz4_64k_test_frame(blk_exact)
+	defer {
+		unsafe { frame_exact.free() }
+	}
+	mut ok_dec := decode(frame_exact, .lz4_frame, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert ok_dec.len() == 65536
+	assert ok_dec.bytes()[0] == `A` && ok_dec.bytes()[65535] == `A`
+	ok_dec.destroy()
+
+	// Match-path overflow: 1 literal + match(65536 = 19 + 256*255 + 237) = 65537 > 65536.
+	mut blk_match_ovf := []u8{cap: 280}
+	defer {
+		unsafe { blk_match_ovf.free() }
+	}
+	blk_match_ovf << u8(0x1f)
+	blk_match_ovf << u8(`A`)
+	blk_match_ovf << u8(0x01)
+	blk_match_ovf << u8(0x00)
+	for _ in 0 .. 256 {
+		blk_match_ovf << u8(255)
+	}
+	blk_match_ovf << u8(237)
+	blk_match_ovf << u8(0x50)
+	for _ in 0 .. 5 {
+		blk_match_ovf << u8(`A`)
+	}
+	frame_match_ovf := build_lz4_64k_test_frame(blk_match_ovf)
+	defer {
+		unsafe { frame_match_ovf.free() }
+	}
+	if mut bad_m := decode(frame_match_ovf, .lz4_frame, lim) {
+		bad_m.destroy()
+		assert false
+	} else {
+		assert err.code() == err_corrupt_stream
+		errors.destroy_error(err)
+	}
+
+	// Literal-path overflow: 1 literal + match(65535 = 19 + 256*255 + 236) = 65536,
+	// then 5 trailing literals push block output to 65541 > 65536 via the literal check.
+	mut blk_lit_ovf := []u8{cap: 280}
+	defer {
+		unsafe { blk_lit_ovf.free() }
+	}
+	blk_lit_ovf << u8(0x1f)
+	blk_lit_ovf << u8(`A`)
+	blk_lit_ovf << u8(0x01)
+	blk_lit_ovf << u8(0x00)
+	for _ in 0 .. 256 {
+		blk_lit_ovf << u8(255)
+	}
+	blk_lit_ovf << u8(236)
+	blk_lit_ovf << u8(0x50)
+	for _ in 0 .. 5 {
+		blk_lit_ovf << u8(`A`)
+	}
+	frame_lit_ovf := build_lz4_64k_test_frame(blk_lit_ovf)
+	defer {
+		unsafe { frame_lit_ovf.free() }
+	}
+	if mut bad_l := decode(frame_lit_ovf, .lz4_frame, lim) {
+		bad_l.destroy()
+		assert false
+	} else {
+		assert err.code() == err_corrupt_stream
+		errors.destroy_error(err)
+	}
+
+	// Per LZ4 Block Format ("End of block conditions"), the low 4 bits of the last token
+	// are unused and ignored by decoders when literals end cleanly at the block boundary.
+	frame_unused_nibble := [u8(0x04), 0x22, 0x4d, 0x18, 0x60, 0x40, 0x82, 0x02, 0x00, 0x00, 0x00,
+		0x15, `A`, 0x00, 0x00, 0x00, 0x00]
+	defer {
+		unsafe { frame_unused_nibble.free() }
+	}
+	mut ok_final := decode(frame_unused_nibble, .lz4_frame, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert ok_final.len() == 1 && ok_final.bytes()[0] == `A`
+	ok_final.destroy()
+}
+
+fn test_deflate_empty_distance_table_backref_rejected() {
+	// Direct empty HuffTable.decode must fail immediately without advancing BitReader.
+	mut tbl := HuffTable{}
+	empty_lens := [0, 0, 0, 0]
+	defer {
+		unsafe { empty_lens.free() }
+	}
+	tbl.build(empty_lens, 4, true, true) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	empty_bits := [u8(0x00)]
+	defer {
+		unsafe { empty_bits.free() }
+	}
+	mut br := BitReader{
+		data: empty_bits
+	}
+	if _ := tbl.decode(mut br) {
+		assert false
+	} else {
+		assert err.code() == err_corrupt_stream
+		errors.destroy_error(err)
+	}
+	assert br.byte_pos == 0 && br.bit_cnt == 0
+
+	lim := make_test_limits()
+	// End-to-end positive control: valid literal-only dynamic block with empty HDIST -> "AA".
+	valid_dyn := [u8(0x05), 0xc0, 0x81, 0x08, 0x00, 0x00, 0x00, 0x00, 0x20, 0xb6, 0xfd, 0xa5, 0x8e]
+	defer {
+		unsafe { valid_dyn.free() }
+	}
+	mut ok_dyn := decode(valid_dyn, .deflate, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert ok_dyn.len() == 2 && ok_dyn.bytes()[0] == `A` && ok_dyn.bytes()[1] == `A`
+	ok_dyn.destroy()
+
+	// End-to-end negative test: dynamic block with empty HDIST + back-reference sym 257 -> err_corrupt_stream.
+	corrupt_dyn := [u8(0x0d), 0xc0, 0x81, 0x08, 0x00, 0x00, 0x00, 0x00, 0x20, 0x7f, 0xeb, 0x2f]
+	defer {
+		unsafe { corrupt_dyn.free() }
+	}
+	if mut bad_dyn := decode(corrupt_dyn, .deflate, lim) {
+		bad_dyn.destroy()
+		assert false
+	} else {
+		assert err.code() == err_corrupt_stream
+		errors.destroy_error(err)
+	}
+}
+
+fn test_snappy_streaming_partial_read_compacts_out_buf() {
+	mut src := []u8{len: 200}
+	defer {
+		unsafe { src.free() }
+	}
+	// Repetitive pattern so chunks 1 and 3 compress via Snappy compressed chunks (0x00).
+	for i := 0; i < src.len; i++ {
+		src[i] = u8(`A` + (i % 4))
+	}
+	mut wire := []u8{cap: 320}
+	defer {
+		unsafe { wire.free() }
+	}
+	mut chunk_sizes := []int{cap: 4}
+	defer {
+		unsafe { chunk_sizes.free() }
+	}
+	for b in snappy_stream_id {
+		wire << b
+	}
+	for c := 0; c < 4; c++ {
+		blk := unsafe { src[c * 50..(c + 1) * 50] }
+		mcrc := snappy_mask_crc(blk)
+		if (c & 1) == 1 {
+			mut comp := snappy_encode_block(blk) or {
+				errors.destroy_error(err)
+				assert false
+				return
+			}
+			clen := u32(comp.len + 4)
+			wire << u8(0x00)
+			wire << u8(clen & 0xff)
+			wire << u8((clen >> 8) & 0xff)
+			wire << u8((clen >> 16) & 0xff)
+			wire << u8(mcrc & 0xff)
+			wire << u8((mcrc >> 8) & 0xff)
+			wire << u8((mcrc >> 16) & 0xff)
+			wire << u8((mcrc >> 24) & 0xff)
+			for b in comp {
+				wire << b
+			}
+			chunk_sizes << (4 + int(clen))
+			unsafe { comp.free() }
+		} else {
+			clen := u32(blk.len + 4)
+			wire << u8(0x01)
+			wire << u8(clen & 0xff)
+			wire << u8((clen >> 8) & 0xff)
+			wire << u8((clen >> 16) & 0xff)
+			wire << u8(mcrc & 0xff)
+			wire << u8((mcrc >> 8) & 0xff)
+			wire << u8((mcrc >> 16) & 0xff)
+			wire << u8((mcrc >> 24) & 0xff)
+			for b in blk {
+				wire << b
+			}
+			chunk_sizes << (4 + int(clen))
+		}
+	}
+	dec_lim := Limits{
+		max_input_bytes:       4096
+		max_output_bytes:      200
+		max_expansion_ratio:   100
+		min_ratio_check_bytes: 64
+		max_memory_bytes:      200
+		max_dictionary_bytes:  4096
+	}
+	mut dec := new_decoder(.snappy_frame, dec_lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		dec.destroy()
+	}
+	mut pos := 10
+	dec.feed(wire[..10]) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	mut out_all := []u8{cap: 200}
+	defer {
+		unsafe { out_all.free() }
+	}
+	mut tmp := []u8{len: 49}
+	defer {
+		unsafe { tmp.free() }
+	}
+	for c := 0; c < 4; c++ {
+		chunk_bytes := chunk_sizes[c]
+		dec.feed(wire[pos..pos + chunk_bytes]) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		pos += chunk_bytes
+		// Exact unread backlog: 50 bytes just decoded + c residual bytes from prior 49-byte reads.
+		assert dec.out_pos == 0
+		assert dec.out_buf.len == 50 + c
+		assert dec.bytes_out() == u64((c + 1) * 50)
+		n := dec.read(mut tmp) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		assert n == 49
+		for i := 0; i < n; i++ {
+			out_all << tmp[i]
+		}
+	}
+	dec.finish() or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert dec.state() == .finished
+	assert dec.bytes_in() == u64(wire.len)
+	assert dec.bytes_out() == 200
+	for {
+		n := dec.read(mut tmp) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		if n == 0 {
+			break
+		}
+		for i := 0; i < n; i++ {
+			out_all << tmp[i]
+		}
+	}
+	assert bytes.equal_bytes(out_all, src)
+}

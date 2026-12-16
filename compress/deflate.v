@@ -571,11 +571,13 @@ fn (mut br BitReader) align_to_byte() {
 
 struct HuffTable {
 mut:
-	counts  [16]int
-	symbols [288]u16
+	counts    [16]int
+	symbols   [288]u16
+	has_codes bool
 }
 
 fn (mut tbl HuffTable) build(lengths []int, num_syms int, allow_empty bool, allow_single bool) ! {
+	tbl.has_codes = false
 	for i := 0; i < 16; i++ {
 		tbl.counts[i] = 0
 	}
@@ -616,9 +618,13 @@ fn (mut tbl HuffTable) build(lengths []int, num_syms int, allow_empty bool, allo
 			tbl.symbols[idx] = u16(sym)
 		}
 	}
+	tbl.has_codes = true
 }
 
 fn (tbl &HuffTable) decode(mut br BitReader) !int {
+	if !tbl.has_codes {
+		return errors.new_literal(err_corrupt_stream, .corrupt, 'empty huffman table')
+	}
 	mut code := 0
 	mut first := 0
 	mut index := 0

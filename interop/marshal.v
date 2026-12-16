@@ -42,7 +42,7 @@ pub fn to_c_nul_terminated_into(src []u8, mut dst []u8) !int {
 	}
 	if src.len > 0 {
 		unsafe {
-			vmemcpy(dst.data, src.data, src.len)
+			vmemmove(dst.data, src.data, src.len)
 		}
 	}
 	dst[src.len] = 0
@@ -319,10 +319,27 @@ mut:
 	valid    bool
 }
 
-// new_call_frame allocates a CallFrame with capacity max_args (> 0).
+fn is_valid_abi_arg(val AbiArg) bool {
+	if val.reserved != 0 || val.tag == u32(AbiTag.unset) || val.tag > u32(AbiTag.bytes_t) {
+		return false
+	}
+	if val.tag == u32(AbiTag.bytes_t) {
+		return val.bits == 0 || val.ptr != unsafe { nil }
+	}
+	if val.ptr != unsafe { nil } {
+		return false
+	}
+	if val.tag == u32(AbiTag.i32_t) || val.tag == u32(AbiTag.u32_t)
+		|| val.tag == u32(AbiTag.f32_t) {
+		return val.bits <= u64(0xffffffff)
+	}
+	return true
+}
+
+// new_call_frame allocates a CallFrame with capacity max_args (1..max_i32).
 pub fn new_call_frame(max_args int) !CallFrame {
-	if max_args <= 0 {
-		return errors.new_literal(err_invalid_policy, .invalid_input, 'max_args must be > 0')
+	if max_args <= 0 || u64(max_args) > u64(2147483647) {
+		return errors.new_literal(err_invalid_policy, .invalid_input, 'max_args must be in 1..max_i32')
 	}
 	return CallFrame{
 		args:     []AbiArg{cap: max_args}
@@ -331,12 +348,12 @@ pub fn new_call_frame(max_args int) !CallFrame {
 	}
 }
 
-// push appends val to the call frame atomically, rejecting unset/reserved tags or overflow.
+// push appends val to the call frame atomically, rejecting invalid tags/layout or overflow.
 pub fn (mut f CallFrame) push(val AbiArg) ! {
 	if !f.valid {
 		return errors.new_literal(err_uninitialized, .invalid_input, 'uninitialized call frame')
 	}
-	if val.tag == u32(AbiTag.unset) || val.tag > u32(AbiTag.bytes_t) || val.reserved != 0 {
+	if !is_valid_abi_arg(val) {
 		return errors.new_literal(err_invalid_policy, .invalid_input, 'invalid abi arg')
 	}
 	if f.args.len >= f.max_args {
@@ -372,7 +389,7 @@ pub fn (f &CallFrame) call(func ForeignCallFn, ctx voidptr) !AbiArg {
 	if raw_st != 0 {
 		error_from_status(status_from_i32(raw_st))!
 	}
-	if out.tag == u32(AbiTag.unset) || out.tag > u32(AbiTag.bytes_t) || out.reserved != 0 {
+	if !is_valid_abi_arg(out) {
 		return errors.new_literal(err_foreign_call_failed, .internal, 'foreign call returned invalid AbiArg')
 	}
 	return out

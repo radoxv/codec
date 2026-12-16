@@ -1496,3 +1496,225 @@ fn test_migration_mismatch_and_forbid_lossy_unknowns() {
 		errors.destroy_error(err)
 	}
 }
+
+fn test_cbor_well_formed_simple_and_unknown_element_bounds() {
+	specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        'a'
+			kind:        .u32_t
+			requirement: .optional
+		},
+	]
+	defer {
+		unsafe { specs.free() }
+	}
+	mut s := must_schema_ptr('CborHardening', specs)
+	defer {
+		free_schema_ptr(mut s)
+	}
+	tight_lim := codec.Limits{
+		max_frame_bytes:   4096
+		max_nesting_depth: 16
+		max_elements:      5
+		max_string_bytes:  256
+	}
+	mut cb_std := compile_ptr(s, .cbor_rfc8949, .standard, .ignore, tight_lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cb_std)
+	}
+	mut cb_canon := compile_ptr(s, .cbor_rfc8949, .canonical, .ignore, tight_lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cb_canon)
+	}
+
+	// RFC 8949 §3.3: 1-byte simple values < 32 (0xf8 0x00..0x1f) are NOT well-formed in either mode.
+	bad_simples := [
+		[u8(0xa1), 0x18, 99, 0xf8, 0x17],
+		[u8(0xa1), 0x18, 99, 0xf8, 0x18],
+		[u8(0xa1), 0x18, 99, 0xf8, 0x1f],
+	]
+	defer {
+		for arr in bad_simples {
+			unsafe { arr.free() }
+		}
+		unsafe { bad_simples.free() }
+	}
+	for wire in bad_simples {
+		if mut bad_s := decode_record(cb_std, wire) {
+			bad_s.destroy()
+			assert false
+		} else {
+			assert err.code() == err_corrupt_wire
+			errors.destroy_error(err)
+		}
+		if mut bad_c := decode_record(cb_canon, wire) {
+			bad_c.destroy()
+			assert false
+		} else {
+			assert err.code() == err_corrupt_wire
+			errors.destroy_error(err)
+		}
+	}
+
+	// Positive control: 0xf8 0x20 (simple(32)) is well-formed in both .standard and .canonical.
+	ok_simple := [u8(0xa1), 0x18, 99, 0xf8, 0x20]
+	defer {
+		unsafe { ok_simple.free() }
+	}
+	mut r_ok_s := decode_record_ptr(cb_std, ok_simple) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	free_record_ptr(mut r_ok_s)
+	mut r_ok_c := decode_record_ptr(cb_canon, ok_simple) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	free_record_ptr(mut r_ok_c)
+
+	// Indefinite-length byte string (0x5f) and text string (0x7f) chunks must respect limits.max_elements (5).
+	mut indef_bytes := []u8{cap: 32}
+	defer {
+		unsafe { indef_bytes.free() }
+	}
+	indef_bytes << u8(0xa1)
+	indef_bytes << u8(0x18)
+	indef_bytes << u8(99)
+	indef_bytes << u8(0x5f)
+	for _ in 0 .. 20 {
+		indef_bytes << u8(0x40)
+	}
+	indef_bytes << u8(0xff)
+	if mut bad_indef := decode_record(cb_std, indef_bytes) {
+		bad_indef.destroy()
+		assert false
+	} else {
+		assert err.code() == err_limit_exceeded
+		errors.destroy_error(err)
+	}
+
+	mut indef_text := []u8{cap: 32}
+	defer {
+		unsafe { indef_text.free() }
+	}
+	indef_text << u8(0xa1)
+	indef_text << u8(0x18)
+	indef_text << u8(99)
+	indef_text << u8(0x7f)
+	for _ in 0 .. 20 {
+		indef_text << u8(0x60)
+	}
+	indef_text << u8(0xff)
+	if mut bad_text := decode_record(cb_std, indef_text) {
+		bad_text.destroy()
+		assert false
+	} else {
+		assert err.code() == err_limit_exceeded
+		errors.destroy_error(err)
+	}
+
+	// Positive control: 1 unknown 4-element array = 5 items (exact limit 5 -> accepted).
+	exact_5 := [u8(0xa1), 0x18, 99, 0x84, 0x01, 0x02, 0x03, 0x04]
+	defer {
+		unsafe { exact_5.free() }
+	}
+	mut r_exact := decode_record_ptr(cb_std, exact_5) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	free_record_ptr(mut r_exact)
+
+	// Cumulative nested items across multiple unknown fields must respect limits.max_elements (5).
+	two_unk_8 := [
+		u8(0xa2),
+		0x18,
+		97,
+		0x83,
+		0x01,
+		0x02,
+		0x03,
+		0x18,
+		98,
+		0x83,
+		0x01,
+		0x02,
+		0x03,
+	]
+	defer {
+		unsafe { two_unk_8.free() }
+	}
+	if mut bad_multi := decode_record(cb_std, two_unk_8) {
+		bad_multi.destroy()
+		assert false
+	} else {
+		assert err.code() == err_limit_exceeded
+		errors.destroy_error(err)
+	}
+
+	// Encode/decode parity: decode preserved record under loose limit (max_elements=16),
+	// then re-encode under tight limit (max_elements=5) must reject in BOTH .canonical and .standard.
+	loose_lim := codec.Limits{
+		max_frame_bytes:   4096
+		max_nesting_depth: 16
+		max_elements:      16
+		max_string_bytes:  256
+	}
+	mut cb_loose_pres := compile_ptr(s, .cbor_rfc8949, .canonical, .preserve, loose_lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cb_loose_pres)
+	}
+	mut rec_pres := decode_record_ptr(cb_loose_pres, two_unk_8) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut rec_pres)
+	}
+	mut cb_tight_canon := compile_ptr(s, .cbor_rfc8949, .canonical, .preserve, tight_lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cb_tight_canon)
+	}
+	mut cb_tight_std := compile_ptr(s, .cbor_rfc8949, .standard, .preserve, tight_lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_compiled_ptr(mut cb_tight_std)
+	}
+	if bad_enc_c := encode_record(cb_tight_canon, rec_pres) {
+		unsafe { bad_enc_c.free() }
+		assert false
+	} else {
+		assert err.code() == err_limit_exceeded
+		errors.destroy_error(err)
+	}
+	if bad_enc_s := encode_record(cb_tight_std, rec_pres) {
+		unsafe { bad_enc_s.free() }
+		assert false
+	} else {
+		assert err.code() == err_limit_exceeded
+		errors.destroy_error(err)
+	}
+}
