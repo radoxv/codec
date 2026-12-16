@@ -433,6 +433,22 @@ fn (mut d Decoder) compact_in_buf() {
 	d.in_pos = 0
 }
 
+fn (mut d Decoder) compact_out_buf() {
+	if d.out_pos <= 0 {
+		return
+	}
+	rem := d.out_buf.len - d.out_pos
+	if rem > 0 {
+		unsafe {
+			vmemmove(d.out_buf.data, &u8(d.out_buf.data) + d.out_pos, rem)
+		}
+	}
+	unsafe {
+		d.out_buf.len = rem
+	}
+	d.out_pos = 0
+}
+
 fn (mut d Decoder) feed_snappy() ! {
 	if !d.snappy_hdr_seen {
 		if d.in_buf.len - d.in_pos < 10 {
@@ -458,6 +474,7 @@ fn (mut d Decoder) feed_snappy() ! {
 		if d.in_buf.len - d.in_pos < 4 + clen {
 			break
 		}
+		d.compact_out_buf()
 		payload_start := d.in_pos + 4
 		before_out := d.out_buf.len
 		base_out_offset := d.total_out - u64(before_out)
@@ -550,11 +567,24 @@ pub fn (mut d Decoder) finish() ! {
 		d.st = .failed
 		return err
 	}
-	if final_out.len > 0 {
-		append_slice(mut d.out_buf, final_out)!
-		d.total_out += u64(final_out.len)
+	out_n := final_out.len
+	if out_n > 0 {
+		if d.out_buf.len == 0 {
+			if d.out_buf.cap > 0 {
+				unsafe { d.out_buf.free() }
+			}
+			d.out_buf = final_out
+			d.out_pos = 0
+		} else {
+			defer {
+				unsafe { final_out.free() }
+			}
+			append_slice(mut d.out_buf, final_out)!
+		}
+		d.total_out += u64(out_n)
+	} else {
+		unsafe { final_out.free() }
 	}
-	unsafe { final_out.free() }
 	d.st = .finished
 }
 

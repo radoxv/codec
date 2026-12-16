@@ -20,6 +20,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -82,12 +83,18 @@ typedef int32_t (*CodecForeignCallFn)(
 /* Matching foreign allocator destructor callback. */
 typedef void (*CodecForeignFreeFn)(void* ptr, uint64_t len, void* ctx);
 
-/* Invoke a resolved ABI probe pointer without V interface/sum-type marshalling. */
+/* Invoke a resolved ABI probe pointer without V interface/sum-type marshalling.
+ * Relies on POSIX dlsym / Win32 GetProcAddress flat code/data pointer representation
+ * (guarded by sizeof check and memcpy to satisfy ISO C11 -Wpedantic). */
 static inline int32_t codec_abi_invoke_probe(void* sym, CodecAbiDescriptor* out) {
 	if (sym == NULL || out == NULL) {
 		return -1;
 	}
-	CodecAbiProbeFn fn = (CodecAbiProbeFn)sym;
+	CodecAbiProbeFn fn = NULL;
+	if (sizeof(fn) != sizeof(sym)) {
+		return -1;
+	}
+	memcpy(&fn, &sym, sizeof(fn));
 	return fn(out);
 }
 
@@ -148,13 +155,20 @@ static inline void* codec_abi_dl_open(const char* path_utf8) {
 #endif
 }
 
-/* Resolve an exported C symbol by NUL-terminated ASCII name. */
+/* Resolve an exported C symbol by NUL-terminated ASCII name.
+ * On Win32, uses sizeof-guarded memcpy from FARPROC to void* per flat Win32 ABI. */
 static inline void* codec_abi_dl_sym(void* handle, const char* sym_name) {
 	if (handle == NULL || sym_name == NULL || sym_name[0] == '\0') {
 		return NULL;
 	}
 #if defined(_WIN32)
-	return (void*)GetProcAddress((HMODULE)handle, sym_name);
+	FARPROC proc = GetProcAddress((HMODULE)handle, sym_name);
+	void* sym = NULL;
+	if (proc == NULL || sizeof(sym) != sizeof(proc)) {
+		return NULL;
+	}
+	memcpy(&sym, &proc, sizeof(sym));
+	return sym;
 #else
 	return dlsym(handle, sym_name);
 #endif

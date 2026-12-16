@@ -4,6 +4,10 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+- **`codec.interop`:** replace non-ISO object-to-function pointer casts in `interop/codec_abi.h` (`codec_abi_invoke_probe` and Windows `codec_abi_dl_sym`) with `sizeof`-guarded `memcpy` so strict `-std=c11 -Wpedantic` builds emit zero warnings; replace overlapping-unsafe `vmemcpy` with `vmemmove` in `to_c_nul_terminated_into` and `ForeignBuffer.copy_into`; validate `new_call_frame` capacity against `max_i32` on 64-bit `int` builds and enforce full `AbiArg` scalar/bytes layout invariants in `CallFrame.push` (`err_invalid_policy`) and `CallFrame.call` (`err_foreign_call_failed`).
+- **`codec.compress`:** enforce LZ4 Frame v1.6.1 `BD` `Block MaxSize` on decompressed literal and match output (`compress/lz4.v`); reject decoding from empty Huffman tables immediately with `err_corrupt_stream` without advancing `BitReader` (`compress/deflate.v`); compact drained output prefixes in streaming Snappy `Decoder.feed_snappy` and move final decoded buffers directly in `Decoder.finish` to keep peak memory bounded (`compress/compress.v`).
+- **`codec.schema_codec`:** reject non-well-formed 1-byte CBOR simple values `< 32` (`0xf8 0x00..0x1f`) with `err_corrupt_wire` in both `.standard` and `.canonical` modes per RFC 8949 §3.3 (aligning `0xf8 0x00..0x17` in `.canonical` from `err_non_canonical` to well-formedness error `err_corrupt_wire`), bound indefinite-length CBOR byte/text string chunks against `Limits.max_elements`, and enforce `Limits.max_elements` cumulatively across preserved unknown CBOR fields on both decode and encode (`schema_codec/cbor.v`).
+
 ## 0.3.0
 
 - **`codec` (root):** add zero-heap, error-atomic SWAR batch varint decoders `decode_u64_batch_into` and `decode_u32_batch_into` with 8-way 1-byte, 4-way 2-byte, and branchless 9/10-byte fast paths, overlap rejection (`err_invalid_policy`), strict byte-10/byte-5 canonical/overflow parity, and an accelerated single-value `decode_uvarint` fast path.

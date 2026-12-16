@@ -109,7 +109,7 @@ fn append_range_budgeted(mut buf []u8, src []u8, start int, end int, mut bt Budg
 	}
 }
 
-fn lz4_decode_block_range(input []u8, blk_start int, blk_end int, dict_payload []u8, base_consumed u64, limits Limits, mut out []u8, mut bt BudgetTracker) ! {
+fn lz4_decode_block_range(input []u8, blk_start int, blk_end int, max_blk int, dict_payload []u8, base_consumed u64, limits Limits, mut out []u8, mut bt BudgetTracker) ! {
 	mut bpos := blk_start
 	block_start_out := out.len
 	for bpos < blk_end {
@@ -134,6 +134,9 @@ fn lz4_decode_block_range(input []u8, blk_start int, blk_end int, dict_payload [
 		}
 		if lit_len > blk_end - bpos {
 			return errors.new_literal(err_corrupt_stream, .corrupt, 'lz4 literal run exceeds block')
+		}
+		if lit_len > max_blk - (out.len - block_start_out) {
+			return errors.new_literal(err_corrupt_stream, .corrupt, 'lz4 block output exceeds max block size')
 		}
 		limits.check(base_consumed + u64(bpos - blk_start + lit_len), u64(out.len) + u64(lit_len))!
 		append_range_budgeted(mut out, input, bpos, bpos + lit_len, mut bt)!
@@ -166,6 +169,9 @@ fn lz4_decode_block_range(input []u8, blk_start int, blk_end int, dict_payload [
 					break
 				}
 			}
+		}
+		if match_len > max_blk - block_written {
+			return errors.new_literal(err_corrupt_stream, .corrupt, 'lz4 block output exceeds max block size')
 		}
 		limits.check(base_consumed + u64(bpos - blk_start), u64(out.len) + u64(match_len))!
 		grow_buf_budgeted(mut out, match_len, mut bt)!
@@ -295,8 +301,8 @@ fn lz4_decode_frame(input []u8, limits Limits, dict &Dictionary, mut bt BudgetTr
 			limits.check(u64(pos + blk_size), u64(out.len) + u64(blk_size))!
 			append_range_budgeted(mut out, input, pos, pos + blk_size, mut bt)!
 		} else {
-			lz4_decode_block_range(input, pos, pos + blk_size, dict_payload, u64(pos), limits, mut
-				out, mut bt)!
+			lz4_decode_block_range(input, pos, pos + blk_size, max_blk, dict_payload, u64(pos),
+				limits, mut out, mut bt)!
 		}
 		pos += blk_size
 		if b_checksum {
