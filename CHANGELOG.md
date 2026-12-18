@@ -2,6 +2,10 @@
 
 User-visible changes, newest release first.
 
+## [Unreleased]
+
+- **Tooling (`vlint.toml`):** enable `vlint 0.3.6` rules `mem-spawn-stack-addr-leak = "error"` (`vlang/v#35004`) and `mem-uninit-voidptr-hazard = "warn"` (76/76 rules).
+
 ## 0.3.1
 - **`codec.interop`:** replace non-ISO object-to-function pointer casts in `interop/codec_abi.h` (`codec_abi_invoke_probe` and Windows `codec_abi_dl_sym`) with `sizeof`-guarded `memcpy` so strict `-std=c11 -Wpedantic` builds emit zero warnings; replace overlapping-unsafe `vmemcpy` with `vmemmove` in `to_c_nul_terminated_into` and `ForeignBuffer.copy_into`; validate `new_call_frame` capacity against `max_i32` on 64-bit `int` builds and enforce full `AbiArg` scalar/bytes layout invariants in `CallFrame.push` (`err_invalid_policy`) and `CallFrame.call` (`err_foreign_call_failed`).
 - **`codec.compress`:** enforce LZ4 Frame v1.6.1 `BD` `Block MaxSize` on decompressed literal and match output (`compress/lz4.v`); reject decoding from empty Huffman tables immediately with `err_corrupt_stream` without advancing `BitReader` (`compress/deflate.v`); compact drained output prefixes in streaming Snappy `Decoder.feed_snappy` and move final decoded buffers directly in `Decoder.finish` to keep peak memory bounded (`compress/compress.v`).
