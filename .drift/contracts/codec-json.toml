@@ -1,6 +1,6 @@
 drift = "0.3"
 id = "codec-json"
-intent = "Verify strict RFC 8259 JSON tokenization (exact 9-token stream + EOF), structural-index JsonView decoded-key lookup, UTF-8 BOM and lone/reversed UTF-16 surrogate rejection, nesting depth caps, decoded-key duplicate policies (.reject vs .last_wins), exact integer, bit-exact IEEE-754 f64 (Eisel-Lemire + exact decimal halfway/subnormal) and 1e309 numeric checks, typed decode[T], schema validation, and canonical sorted-key encoding in module codec.json."
+intent = "Verify strict RFC 8259 JSON tokenization (exact 9-token stream + EOF), structural-index JsonView decoded-key lookup and value-receiver JsonDocument.root_view(), UTF-8 BOM and lone/reversed UTF-16 surrogate rejection, nesting depth caps, decoded-key duplicate policies (.reject vs .last_wins), exact integer, bit-exact IEEE-754 f64 (Eisel-Lemire + exact decimal halfway/subnormal) and 1e309 numeric checks, typed decode[T], schema validation, and canonical sorted-key encoding in module codec.json."
 
 [use]
 profile = "codec-api@1"
@@ -121,8 +121,27 @@ then.error_code = ""
 then.bool_output = true
 then.text_output = "8000000000000000|3ff0000000000000|3ff0000000000001|000fffffffffffff|0000000000000001|30214"
 
+[cases.root-view-value-receiver-reads-valid-document]
+at = ["unit"]
+writes = []
+when.operation = "root_view_valid"
+when.text_arg = "{\"k\":42}"
+then.ok = true
+then.error_code = ""
+then.int_output = 42
+then.bool_output = true
+
+[cases.root-view-rejects-uninitialized-and-destroyed-document]
+at = ["unit"]
+writes = []
+when.operation = "root_view_uninitialized"
+then.ok = false
+then.error_code = "30203"
+then.category = "invalid_input"
+then.bool_output = true
+
 [approval]
-behavior_ref = "dr2b:cac804839a8b"
+behavior_ref = "dr2b:bb39560d7e88"
 assurance_ref = "dr2a:461e218f06c1"
 by = "Lukasz Radkiewicz"
-at = 2026-12-16T15:05:49Z
+at = 2026-12-21T13:26:37Z

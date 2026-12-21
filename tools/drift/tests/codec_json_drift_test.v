@@ -105,6 +105,36 @@ fn free_doc_ptr(mut p &cjson.JsonDocument) {
 	unsafe { free(p) }
 }
 
+fn extract_root_view_k(view cjson.JsonView) !i64 {
+	field := view.get('k') or { return error('missing key k in root view') }
+	return field.as_i64()
+}
+
+fn inspect_root_view(raw []u8, lim cjson.JsonLimits) !(i64, bool) {
+	mut doc := cjson.parse(raw, lim, .reject)!
+	defer {
+		doc.destroy()
+	}
+	view := doc.root_view()!
+	return extract_root_view_k(view)!, view.is_valid()
+}
+
+fn destroyed_root_view_code(lim cjson.JsonLimits) !int {
+	raw := '{}'.bytes()
+	defer {
+		unsafe { raw.free() }
+	}
+	mut doc := cjson.parse(raw, lim, .reject)!
+	doc.destroy()
+	if _ := doc.root_view() {
+		return 0
+	} else {
+		code := errors.code_of(err)
+		errors.destroy_error(err)
+		return code
+	}
+}
+
 fn run_codec_json_case(mut ctx drift_v.DriftContext, case_id string) ! {
 	op := ctx.when_str(case_id, 'operation')!
 	lim := default_json_limits()
@@ -455,6 +485,25 @@ fn run_codec_json_case(mut ctx drift_v.DriftContext, case_id string) ! {
 				ov_code.free()
 			}
 		}
+		'root_view_valid' {
+			txt := ctx.when_str(case_id, 'text_arg')!
+			raw := txt.bytes()
+			defer {
+				unsafe { raw.free() }
+			}
+			int_out, bool_out = inspect_root_view(raw, lim)!
+		}
+		'root_view_uninitialized' {
+			empty := cjson.JsonDocument{}
+			if _ := empty.root_view() {
+			} else {
+				ok = false
+				err_code = '${errors.code_of(err)}'
+				category = errors.code_name(errors.category_of(err))
+				errors.destroy_error(err)
+			}
+			bool_out = destroyed_root_view_code(lim)! == 30203
+		}
 		else {
 			return error('unsupported operation: ${op}')
 		}
@@ -521,6 +570,8 @@ fn test_codec_json_contract() ! {
 		'typed-decode-and-schema-validation',
 		'canonical-encoder-sorts-decoded-keys-and-rejects-nan',
 		'float-f64-bit-exact-halfway-and-subnormal',
+		'root-view-value-receiver-reads-valid-document',
+		'root-view-rejects-uninitialized-and-destroyed-document',
 	]
 	outcome := drift_v.run_drift_case(drift_v.RunOptions{
 		contract: 'codec-json'

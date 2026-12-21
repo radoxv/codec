@@ -4,6 +4,7 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+- **`codec.json`:** add value-receiver `JsonDocument.root_view() !JsonView` alongside `(&JsonDocument).root()` to avoid taking `&doc` at the call site and prevent V 0.5.3 `memdup` leaks when returning `helper(v)` with `defer { doc.destroy() }` under `-gc none`; add unit and LSan regression test; document `Encoder.write_f64` round-trip guarantees and pinned `vlib/strconv.f64_to_str_l` fixed-point expansion limits in `json/encoder.v` and `docs/modules/json.md`.
 - **Tooling (`vlint.toml`):** enable `vlint 0.3.6` rules `mem-spawn-stack-addr-leak = "error"` (`vlang/v#35004`) and `mem-uninit-voidptr-hazard = "warn"` (76/76 rules).
 
 ## 0.3.1

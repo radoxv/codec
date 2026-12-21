@@ -550,6 +550,15 @@ pub fn (mut e Encoder) write_u64(v u64) ! {
 }
 
 // write_f64 writes a finite IEEE 754 float64, rejecting NaN and Inf with err_non_finite_float.
+// Serialization uses pinned vlib `strconv.f64_to_str_l`, which formats fixed-point decimal
+// (expanding exponents to up to ~309 integer / ~324 fractional digits, allocating `exp + 32`
+// temporary bytes freed before returning under `-gc none`). It is not shortest-scientific or
+// RFC 8785 (JCS) canonical formatting; ensure `dst` and `JsonLimits.max_bytes` accommodate
+// extreme magnitudes such as `1e308` or `5e-324`.
+// Round-trip via `JsonView.as_f64()` preserves IEEE 754 bit patterns (including `-0.0` and
+// `5e-324`) for the tested cases, subject to pinned `vlib/strconv.f64_to_str_l` behavior
+// (shortest decimal for normal values with `n_digit = 18`, exact-value rounding for
+// subnormals exceeding 19 decimal digits).
 pub fn (mut e Encoder) write_f64(v f64) ! {
 	if math.is_nan(v) || math.is_inf(v, 0) {
 		return errors.new_literal(err_non_finite_float, .invalid_input, 'non-finite float cannot be encoded in json')

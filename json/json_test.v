@@ -1307,3 +1307,62 @@ fn test_swar_string_alignment_and_object_ht_promotion() {
 		return
 	} == 99
 }
+
+fn root_view_extract_answer(v JsonView) !i64 {
+	field := v.get('answer') or {
+		return errors.new_literal(err_type_mismatch, .invalid_input, 'missing answer')
+	}
+	return field.as_i64()
+}
+
+fn parse_and_extract_root_view(raw []u8, lim JsonLimits) !i64 {
+	mut doc := parse(raw, lim, .reject)!
+	defer {
+		doc.destroy()
+	}
+	v := doc.root_view()!
+	return root_view_extract_answer(v)
+}
+
+fn test_root_view_value_receiver_no_leak() {
+	empty := JsonDocument{}
+	if _ := empty.root_view() {
+		assert false
+	} else {
+		assert err.code() == err_uninitialized
+		errors.destroy_error(err)
+	}
+
+	lim := default_test_limits()
+	raw := '{"answer":42,"nested":{"ok":true}}'.bytes()
+	defer {
+		unsafe { raw.free() }
+	}
+	val := parse_and_extract_root_view(raw, lim) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert val == 42
+
+	mut doc := parse(raw, lim, .reject) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	v := doc.root_view() or {
+		doc.destroy()
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	assert v.kind() == .object_val
+	assert v.len() == 2
+	doc.destroy()
+	if _ := doc.root_view() {
+		assert false
+	} else {
+		assert err.code() == err_uninitialized
+		errors.destroy_error(err)
+	}
+}
