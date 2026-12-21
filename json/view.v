@@ -608,6 +608,24 @@ pub fn (d &JsonDocument) root() !JsonView {
 	}
 }
 
+// root_view returns a non-owning JsonView of the root JSON value using a value
+// receiver. Unlike root(), it avoids taking `&d` at the call site, preventing
+// V 0.5.3 escape-analysis memdup promotion when the returned view flows into
+// `return helper(v)` alongside `defer { d.destroy() }` under `-gc none`.
+// The returned view borrows d.input and d.nodes; keep d and the input buffer
+// alive and immutable while the view is used.
+pub fn (d JsonDocument) root_view() !JsonView {
+	if !d.initialized || d.nodes.len == 0 {
+		return errors.new_literal(err_uninitialized, .invalid_input, 'uninitialized json document')
+	}
+	return JsonView{
+		input:       d.input
+		nodes:       d.nodes
+		idx:         0
+		initialized: true
+	}
+}
+
 // destroy releases owned tape storage idempotently under -gc none.
 pub fn (mut d JsonDocument) destroy() {
 	if d.nodes.cap > 0 {
