@@ -4,6 +4,8 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+- Add a fail-closed Linux CI gate requiring 50% line coverage per instrumented library source file.
+
 ## 0.3.2
 
 - Adopt the 96-rule `gc-none-v053` profile, pin DRIFT `0.19.0`, and use shared
