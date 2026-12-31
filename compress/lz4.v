@@ -175,14 +175,18 @@ fn lz4_decode_block_range(input []u8, blk_start int, blk_end int, max_blk int, d
 		}
 		limits.check(base_consumed + u64(bpos - blk_start), u64(out.len) + u64(match_len))!
 		grow_buf_budgeted(mut out, match_len, mut bt)!
-		for m := 0; m < match_len; m++ {
-			cur_written := out.len - block_start_out
-			if offset <= cur_written {
-				out << out[out.len - offset]
-			} else {
-				didx := dict_payload.len - (offset - cur_written)
-				out << dict_payload[didx]
+		if offset > block_written {
+			dict_tail := offset - block_written
+			prefix := if match_len < dict_tail { match_len } else { dict_tail }
+			unsafe {
+				vmemcpy(&u8(out.data) + out.len, &u8(dict_payload.data) + (dict_payload.len - dict_tail),
+					prefix)
+				out.len += prefix
 			}
+			match_len -= prefix
+		}
+		if match_len > 0 {
+			copy_match_fast(mut out, offset, match_len)
 		}
 	}
 }

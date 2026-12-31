@@ -450,6 +450,30 @@ fn grow_buf_budgeted(mut buf []u8, extra int, mut bt BudgetTracker) ! {
 	}
 }
 
+// Callers validate the source history and reserve the full match capacity first.
+@[inline]
+fn copy_match_fast(mut out []u8, offset int, match_len int) {
+	unsafe {
+		dst := &u8(out.data) + out.len
+		if offset >= match_len {
+			vmemcpy(dst, dst - offset, match_len)
+		} else if offset == 1 {
+			vmemset(dst, int(*(dst - 1)), match_len)
+		} else {
+			vmemcpy(dst, dst - offset, offset)
+			mut copied := offset
+			for copied < match_len {
+				// Copy at most the initialized prefix, so each memcpy is disjoint.
+				remaining := match_len - copied
+				n := if remaining < copied { remaining } else { copied }
+				vmemcpy(dst + copied, dst, n)
+				copied += n
+			}
+		}
+		out.len += match_len
+	}
+}
+
 fn append_byte_budgeted(mut buf []u8, b u8, mut bt BudgetTracker) ! {
 	grow_buf_budgeted(mut buf, 1, mut bt)!
 	buf << b
@@ -793,9 +817,7 @@ fn inflate_raw(input []u8, base_consumed u64, limits Limits, mut bt BudgetTracke
 					}
 					limits.check(base_consumed + u64(br.byte_pos), u64(out.len) + u64(match_len))!
 					grow_buf_budgeted(mut out, match_len, mut bt)!
-					for m := 0; m < match_len; m++ {
-						out << out[out.len - dist]
-					}
+					copy_match_fast(mut out, dist, match_len)
 				}
 			}
 		} else {

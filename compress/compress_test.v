@@ -1618,6 +1618,147 @@ fn build_lz4_64k_test_frame(blk []u8) []u8 {
 	return frame
 }
 
+fn assert_back_reference_output(wire []u8, algo Algorithm, expected string) {
+	mut out := decode(wire, algo, make_test_limits()) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		out.destroy()
+	}
+	assert out.len() == expected.len
+	decoded := out.bytes()
+	for i, b in decoded {
+		assert b == expected[i]
+	}
+}
+
+fn test_match_copy_rle_overlap_and_disjoint_all_formats() {
+	// Each stream has distinct literal seed bytes followed by a length-7 match.
+	// Offsets 1, 2, 3, 6, 7, and 8 cover both sides of the overlap boundary.
+	vectors := [
+		['AAAAAAAA', '73840200', 'ff060000734e61507059000a000044bc551e0800411a0100',
+			'13410100507461696c21']!,
+		['ABABABABA', '7374824200', 'ff060000734e61507059000b00004c72b06c090441421a0200',
+			'2341420200507461696c21']!,
+		['ABCABCABCA', '737472862200', 'ff060000734e61507059000c00006098883b0a084142431a0300',
+			'334142430300507461696c21']!,
+		['ABCDEFABCDEFA', '737472767175839200',
+			'ff060000734e61507059000f000012542c330d144142434445461a0600',
+			'634142434445460600507461696c21']!,
+		['ABCDEFGABCDEFG', '73747276717573875200',
+			'ff060000734e6150705900100000a68cd7040e18414243444546471a0700',
+			'73414243444546470700507461696c21']!,
+		['ABCDEFGHABCDEFG', '73747276717573f780d200',
+			'ff060000734e615070590011000075a3ad830f1c41424344454647481a0800',
+			'8341424344454647480800507461696c21']!,
+	]!
+	for vector in vectors {
+		deflate := hex_to_bytes(vector[1])
+		snappy := hex_to_bytes(vector[2])
+		lz4_block := hex_to_bytes(vector[3])
+		lz4 := build_lz4_64k_test_frame(lz4_block)
+		lz4_expected := '${vector[0]}tail!'
+		defer {
+			unsafe {
+				deflate.free()
+				snappy.free()
+				lz4_block.free()
+				lz4.free()
+				lz4_expected.free()
+			}
+		}
+		assert_back_reference_output(deflate, .deflate, vector[0])
+		assert_back_reference_output(snappy, .snappy_frame, vector[0])
+		assert_back_reference_output(lz4, .lz4_frame, lz4_expected)
+	}
+}
+
+fn test_lz4_dictionary_match_uses_only_current_block_history() {
+	vectors := [
+		['2631320500507461696c21', 'PREV12ABC12ABC12tail!']!,
+		['000600507461696c21', 'PREVXYZAtail!']!,
+		['000400507461696c21', 'PREVZABCtail!']!,
+	]!
+	lim := make_test_limits()
+	dict := 'XYZABC'.bytes()
+	defer {
+		unsafe { dict.free() }
+	}
+	for vector in vectors {
+		block := hex_to_bytes(vector[0])
+		mut out := 'PREV'.bytes()
+		defer {
+			unsafe {
+				block.free()
+				out.free()
+			}
+		}
+		mut tracker := BudgetTracker{
+			max_memory_bytes: lim.max_memory_bytes
+		}
+		lz4_decode_block_range(block, 0, block.len, 65536, dict, 0, lim, mut out, mut tracker) or {
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+		assert out.len == vector[1].len
+		for i, b in out {
+			assert b == vector[1][i]
+		}
+	}
+}
+
+fn assert_bad_match_leaves_dst(wire []u8, algo Algorithm) {
+	mut dst := []u8{len: 32, init: 0xcc}
+	defer {
+		unsafe { dst.free() }
+	}
+	if _ := decode_into(mut dst, wire, algo, make_test_limits()) {
+		assert false
+	} else {
+		assert err.code() == err_corrupt_stream
+		errors.destroy_error(err)
+	}
+	for b in dst {
+		assert b == 0xcc
+	}
+}
+
+fn test_corrupt_match_offset_and_length_rejected_before_output() {
+	// Each pair exercises invalid history and invalid length, respectively.
+	deflate_vectors := ['73844200', '731c0300']!
+	for hex in deflate_vectors {
+		wire := hex_to_bytes(hex)
+		defer {
+			unsafe { wire.free() }
+		}
+		assert_bad_match_leaves_dst(wire, .deflate)
+	}
+	snappy_vectors := ['ff060000734e61507059000a000044bc551e0800411a0200',
+		'ff060000734e61507059000a000044bc551e0700411a0100']!
+	for hex in snappy_vectors {
+		wire := hex_to_bytes(hex)
+		defer {
+			unsafe { wire.free() }
+		}
+		assert_bad_match_leaves_dst(wire, .snappy_frame)
+	}
+	lz4_vectors := ['13410200507461696c21', '13410000507461696c21', '1f410100ff']!
+	for hex in lz4_vectors {
+		block := hex_to_bytes(hex)
+		wire := build_lz4_64k_test_frame(block)
+		defer {
+			unsafe {
+				block.free()
+				wire.free()
+			}
+		}
+		assert_bad_match_leaves_dst(wire, .lz4_frame)
+	}
+}
+
 fn test_lz4_max_block_size_and_final_token_spec() {
 	lim := Limits{
 		max_input_bytes:       100000

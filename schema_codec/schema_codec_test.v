@@ -1497,6 +1497,176 @@ fn test_migration_mismatch_and_forbid_lossy_unknowns() {
 	}
 }
 
+fn assert_migration_plan_error(src &schema.Schema, dst &schema.Schema, lossy LossyPolicy, evo schema.TypeEvolutionPolicy, expected int) {
+	if mut plan := plan_migration(src, dst, lossy, evo) {
+		plan.destroy()
+		assert false
+	} else {
+		assert err.code() == expected
+		errors.destroy_error(err)
+	}
+}
+
+fn test_migration_rejects_narrowing_and_added_required_fields_without_defaults() {
+	src_fields := [schema.FieldSpec{ id: 2, name: 'value', kind: .u16_t, requirement: .optional }]
+	defer {
+		unsafe { src_fields.free() }
+	}
+	mut src := must_schema_ptr('MigrationSource', src_fields)
+	defer {
+		free_schema_ptr(mut src)
+	}
+
+	for id in 1 .. 4 {
+		// ID 2 narrows u16 to u8 (u16 values above 255 cannot be represented).
+		// IDs 1 and 3 exercise additions before and after the retained field.
+		mut fields := []schema.FieldSpec{cap: 2}
+		if id != 2 {
+			fields << src_fields[0]
+		}
+		fields << schema.FieldSpec{
+			id:          u32(id)
+			name:        'candidate'
+			kind:        .u8_t
+			requirement: .required
+		}
+		mut dst := must_schema_ptr('MigrationDestination', fields)
+		defer {
+			free_schema_ptr(mut dst)
+			unsafe { fields.free() }
+		}
+		assert_migration_plan_error(src, dst, .allow_lossy, .allow_widening,
+			err_incompatible_migration)
+	}
+	assert_migration_plan_error(src, src, .unset, .exact_only, err_invalid_policy)
+	assert_migration_plan_error(src, src, .forbid_lossy, .unset, err_invalid_policy)
+}
+
+fn test_migration_defaults_widening_and_destination_size_rollback() {
+	src_fields := [
+		schema.FieldSpec{ id: 1, name: 'discarded', kind: .bool_t, requirement: .optional },
+		schema.FieldSpec{ id: 3, name: 'label', kind: .string_t, requirement: .optional },
+		schema.FieldSpec{ id: 4, name: 'data', kind: .bytes_t, requirement: .optional },
+		schema.FieldSpec{ id: 5, name: 'score', kind: .f32_t, requirement: .optional },
+		schema.FieldSpec{ id: 6, name: 'flag', kind: .bool_t, requirement: .optional },
+	]
+	dst_fields := [
+		schema.FieldSpec{
+			id:          2
+			name:        'enabled'
+			kind:        .bool_t
+			requirement: .required
+			default_val: schema.ScalarDefault{ kind: .bool_val, bool_v: true }
+		},
+		schema.FieldSpec{ id: 3, name: 'label', kind: .string_t, requirement: .optional, max_bytes: 4 },
+		schema.FieldSpec{ id: 4, name: 'data', kind: .bytes_t, requirement: .optional, max_bytes: 4 },
+		schema.FieldSpec{ id: 5, name: 'score', kind: .f64_t, requirement: .optional },
+		schema.FieldSpec{ id: 6, name: 'flag', kind: .bool_t, requirement: .optional },
+		schema.FieldSpec{
+			id:          7
+			name:        'rank'
+			kind:        .i8_t
+			requirement: .required
+			default_val: schema.ScalarDefault{ kind: .i64_val, i64_v: -128 }
+		},
+		schema.FieldSpec{
+			id:          8
+			name:        'scale'
+			kind:        .f32_t
+			requirement: .required
+			default_val: schema.ScalarDefault{ kind: .f64_val, f64_v: 0.1 }
+		},
+		schema.FieldSpec{ id: 9, name: 'absent', kind: .u32_t, requirement: .optional },
+	]
+	defer {
+		unsafe {
+			src_fields.free()
+			dst_fields.free()
+		}
+	}
+	mut src := must_schema_ptr('MigrationSource', src_fields)
+	mut dst := must_schema_ptr('MigrationDestination', dst_fields)
+	defer {
+		free_schema_ptr(mut src)
+		free_schema_ptr(mut dst)
+	}
+	assert_migration_plan_error(src, dst, .forbid_lossy, .allow_widening, err_lossy_forbidden)
+	assert_migration_plan_error(src, dst, .allow_lossy, .exact_only, err_incompatible_migration)
+
+	mut plan := unsafe { &Migration(vcalloc(int(sizeof(Migration)))) }
+	assert plan != unsafe { nil }
+	unsafe {
+		*plan = plan_migration(src, dst, .allow_lossy, .allow_widening) or {
+			errors.destroy_error(err)
+			free(plan)
+			assert false
+			return
+		}
+	}
+	defer {
+		plan.destroy()
+		unsafe { free(plan) }
+	}
+	assert plan.is_lossy()
+	dropped := plan.dropped_field_ids()
+	assert dropped.len == 1 && dropped[0] == 1
+	mut old := new_record_ptr(src) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		free_record_ptr(mut old)
+	}
+	payload := [u8(0), 1, 2, 3, 255]
+	defer {
+		unsafe { payload.free() }
+	}
+	old.set_string(3, 'oversize')!
+	old.set_bytes(4, payload)!
+	assert_migration_size_error(plan, old)
+	assert old.get_string_view(3) or { '' } == 'oversize'
+	old.set_string(3, 'four')!
+	assert_migration_size_error(plan, old)
+	assert old.get_string_view(3) or { '' } == 'four'
+	assert old.get_bytes_view(4) or { []u8{} } == payload
+
+	old.set_bytes(4, payload[..4])!
+	old.set_f64(5, 1.25)!
+	old.set_bool(6, false)!
+	mut migrated := unsafe { &Record(vcalloc(int(sizeof(Record)))) }
+	assert migrated != unsafe { nil }
+	unsafe {
+		*migrated = plan.apply(old) or {
+			errors.destroy_error(err)
+			free(migrated)
+			assert false
+			return
+		}
+	}
+	defer {
+		free_record_ptr(mut migrated)
+	}
+	assert !migrated.has(1) && !migrated.has(9)
+	assert migrated.get_bool(2) or { false }
+	assert migrated.get_string_view(3) or { '' } == 'four'
+	assert migrated.get_bytes_view(4) or { []u8{} } == payload[..4]
+	assert migrated.get_f64(5) or { 0.0 } == 1.25
+	assert !(migrated.get_bool(6) or { true })
+	assert migrated.get_i64(7) or { 0 } == -128
+	assert migrated.get_f64(8) or { 0.0 } == f64(f32(0.1))
+}
+
+fn assert_migration_size_error(plan &Migration, old &Record) {
+	if mut migrated := plan.apply(old) {
+		migrated.destroy()
+		assert false
+	} else {
+		assert err.code() == err_limit_exceeded
+		errors.destroy_error(err)
+	}
+}
+
 fn test_cbor_well_formed_simple_and_unknown_element_bounds() {
 	specs := [
 		schema.FieldSpec{
