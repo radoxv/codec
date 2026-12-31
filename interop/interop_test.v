@@ -348,6 +348,54 @@ fn test_native_loader_fail_closed_boundaries() {
 	assert false
 }
 
+fn assert_native_load_error(path string, opts TrustBoundaryOptions, expected int) {
+	if mut handle := load_native_trusted(path, opts) {
+		handle.destroy()
+		assert false
+	} else {
+		assert errors.code_of(err) == expected
+		errors.destroy_error(err)
+	}
+}
+
+fn test_native_loader_rejects_malformed_path_and_probe_config() {
+	trusted := TrustBoundaryOptions{ acknowledge_untrusted_code_not_isolated: true }
+	bad_paths := ['', '\xc2', '\xc2A', '\xe2\x82', '\xe2\x82A', '\xe0\x80\x80', '\xed\xa0\x80',
+		'\xf0\x90\x80', '\xf0\x90\x80A', '\xf0\x80\x80\x80', '\xf4\x90\x80\x80', '\xff']!
+	for path in bad_paths {
+		assert_native_load_error(path, trusted, err_invalid_policy)
+	}
+	assert_native_load_error('lib\x00.so', trusted, err_interior_nul)
+	long_path := 'a'.repeat(max_native_path_bytes + 1)
+	defer {
+		unsafe { long_path.free() }
+	}
+	assert_native_load_error(long_path, trusted, err_limit_exceeded)
+	assert_native_load_error('/missing', TrustBoundaryOptions{
+		...trusted
+		require_abi_symbol: 'probe'
+	}, err_invalid_policy)
+	assert_native_load_error('/missing', TrustBoundaryOptions{
+		...trusted
+		expected_abi:       AbiVersion{ major: 1 }
+		require_abi_symbol: 'bad symbol'
+	}, err_invalid_policy)
+}
+
+fn C.dlopen(path &char, flags i32) voidptr
+
+fn assert_linux_plugin_loaded(path string, expected bool) {
+	$if linux {
+		handle := C.dlopen(&char(path.str), C.RTLD_NOLOAD | C.RTLD_LAZY)
+		loaded := handle != unsafe { nil }
+		if loaded {
+			status := C.codec_abi_dl_close(handle)
+			assert status == 0
+		}
+		assert loaded == expected
+	}
+}
+
 fn test_marshal_c_bytes_and_nul_terminated() {
 	mut dst := [u8(`A`), `A`, `A`, `A`]
 	defer {
@@ -575,6 +623,11 @@ CODEC_TEST_EXPORT int32_t codec_test_probe_bad_reserved(CodecAbiDescriptor* out)
 	return 0;
 }
 
+CODEC_TEST_EXPORT int32_t codec_test_probe_failed(CodecAbiDescriptor* out) {
+	(void)out;
+	return -1;
+}
+
 CODEC_TEST_EXPORT void codec_test_layout_oracle(uint64_t* out_vals) {
 	out_vals[0] = (uint64_t)sizeof(GoldenStruct);
 	out_vals[1] = (uint64_t)CODEC_TEST_ALIGNOF(GoldenStruct);
@@ -800,6 +853,7 @@ CODEC_TEST_EXPORT int32_t codec_test_header_guards(void) {
 			}
 		}
 		assert h.is_open()
+		assert_linux_plugin_loaded(lib_path, true)
 
 		// C layout oracle check
 		oracle_sym := h.resolve_symbol('codec_test_layout_oracle') or {
@@ -872,6 +926,20 @@ CODEC_TEST_EXPORT int32_t codec_test_header_guards(void) {
 			return
 		}
 		assert !h.is_open()
+		assert_linux_plugin_loaded(lib_path, false)
+
+		assert_native_load_error(lib_path, TrustBoundaryOptions{
+			acknowledge_untrusted_code_not_isolated: true
+			expected_abi:                            expected_ok
+			require_abi_symbol:                      'codec_test_missing'
+		}, err_symbol_not_found)
+		assert_linux_plugin_loaded(lib_path, false)
+		assert_native_load_error(lib_path, TrustBoundaryOptions{
+			acknowledge_untrusted_code_not_isolated: true
+			expected_abi:                            expected_ok
+			require_abi_symbol:                      'codec_test_probe_failed'
+		}, err_abi_incompatible)
+		assert_linux_plugin_loaded(lib_path, false)
 
 		// High-bit hash mismatch must fail closed and close handle cleanly
 		expected_bad_hash := new_abi_version(1, 0, 0, oracle_hash ^ (u64(1) << 63)) or {
@@ -891,6 +959,7 @@ CODEC_TEST_EXPORT int32_t codec_test_header_guards(void) {
 			ForeignHandle{}
 		}
 		assert bad_hash_err
+		assert_linux_plugin_loaded(lib_path, false)
 
 		// Non-zero reserved field in probe must fail closed and unload handle
 		mut bad_res_err := false

@@ -4,7 +4,8 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
-- Add a fail-closed Linux CI gate requiring 50% line coverage per instrumented library source file.
+- **`codec.compress`:** speed up validated LZ4, Snappy, and DEFLATE back-references with bulk match copies; preserve dictionary, size, and memory-budget checks.
+- **Testing:** require 62% line coverage per instrumented library source file in Linux CI and add boundary tests for match copying, schema migration, JSON schema validation, and native-library loading.
 
 ## 0.3.2
 

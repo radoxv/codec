@@ -483,6 +483,79 @@ fn test_typed_decode_and_schema_validation() {
 	}
 }
 
+fn assert_json_schema_result(s &schema.Schema, raw string, policy UnknownFieldPolicy, expected int) {
+	input := raw.bytes()
+	defer {
+		unsafe { input.free() }
+	}
+	mut doc := parse(input, default_test_limits(), .reject) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		doc.destroy()
+	}
+	if _ := validate_against_schema(&doc, s, policy) {
+		assert expected == 0, raw
+	} else {
+		assert err.code() == expected, raw
+		errors.destroy_error(err)
+	}
+}
+
+fn test_schema_validation_scalar_boundaries_and_shape_errors() {
+	fields := [
+		schema.FieldSpec{ id: 1, name: 'flag', kind: .bool_t, requirement: .required },
+		schema.FieldSpec{ id: 2, name: 'i8', kind: .i8_t, requirement: .optional },
+		schema.FieldSpec{ id: 3, name: 'i16', kind: .i16_t, requirement: .optional },
+		schema.FieldSpec{ id: 4, name: 'i32', kind: .i32_t, requirement: .optional },
+		schema.FieldSpec{ id: 5, name: 'i64', kind: .i64_t, requirement: .optional },
+		schema.FieldSpec{ id: 6, name: 'u8', kind: .u8_t, requirement: .optional },
+		schema.FieldSpec{ id: 7, name: 'u16', kind: .u16_t, requirement: .optional },
+		schema.FieldSpec{ id: 8, name: 'u32', kind: .u32_t, requirement: .optional },
+		schema.FieldSpec{ id: 9, name: 'u64', kind: .u64_t, requirement: .optional },
+		schema.FieldSpec{ id: 10, name: 'f32', kind: .f32_t, requirement: .optional },
+		schema.FieldSpec{ id: 11, name: 'text', kind: .string_t, requirement: .optional, max_bytes: 4 },
+	]
+	defer {
+		unsafe { fields.free() }
+	}
+	mut s := schema.new_schema('Boundaries', schema.SchemaVersion{ major: 1 }, fields,
+		schema.SchemaLimits{ max_fields: 16, max_name_bytes: 64 }) or {
+		errors.destroy_error(err)
+		assert false
+		return
+	}
+	defer {
+		s.destroy()
+	}
+	assert_json_schema_result(&s, r'{"flag":true,"i8":-128,"i16":-32768,"i32":-2147483648,"i64":-9223372036854775808,"text":"\uD83D\uDE00"}',
+		.reject, 0)
+	assert_json_schema_result(&s, '{"flag":false,"i8":127,"i16":32767,"i32":2147483647,"u8":255,"u16":65535,"u32":4294967295,"u64":18446744073709551615,"f32":3.4028234663852886e38}',
+		.reject, 0)
+	int_overflow := ['"i8":128', '"i8":-129', '"i16":32768', '"i16":-32769', '"i32":2147483648',
+		'"i32":-2147483649', '"i64":-9223372036854775809', '"u8":256', '"u16":65536', '"u32":4294967296',
+		'"u64":18446744073709551616']!
+	for entry in int_overflow {
+		raw := '{"flag":true,${entry}}'
+		defer {
+			unsafe { raw.free() }
+		}
+		assert_json_schema_result(&s, raw, .reject, err_invalid_number)
+	}
+	assert_json_schema_result(&s, '{"flag":true,"f32":3.5e38}', .reject, err_non_finite_float)
+	assert_json_schema_result(&s, r'{"flag":true,"text":"\uD83D\uDE00!"}', .reject,
+		err_limit_exceeded)
+
+	wrong_shapes := ['[]', '{}', '{"flag":0}', '{"flag":true,"text":[]}', '{"flag":true,"extra":[{}]}']!
+	for raw in wrong_shapes {
+		assert_json_schema_result(&s, raw, .reject, err_type_mismatch)
+	}
+	assert_json_schema_result(&s, '{"flag":true,"extra":[{}]}', .ignore, 0)
+	assert_json_schema_result(&s, '{"flag":true}', .unset, err_invalid_policy)
+}
+
 fn test_canonical_encoder_and_error_atomicity() {
 	lim := default_test_limits()
 	raw := '{"z":1,"\\u0061":{"d":4,"b":2}}'.bytes()

@@ -115,11 +115,8 @@ fn snappy_decode_block_into(block []u8, base_consumed u64, base_out_offset u64, 
 			if (out.len - chunk_start) + copy_len > uncomp_len {
 				return errors.new_literal(err_corrupt_stream, .corrupt, 'snappy copy exceeds declared length')
 			}
-			off_i := int(offset)
 			grow_buf_budgeted(mut out, copy_len, mut bt)!
-			for m := 0; m < copy_len; m++ {
-				out << out[out.len - off_i]
-			}
+			copy_match_fast(mut out, int(offset), copy_len)
 		}
 	}
 	if out.len - chunk_start != uncomp_len {
