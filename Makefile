@@ -17,7 +17,19 @@ FMT_TARGETS := $(wildcard *.v) $(MODULE_DIRS) examples
 VMOD_ROOT := $(CURDIR)/.build/vmodules
 VMODULES_PATH := $(VMOD_ROOT):$(shell dirname '$(CURDIR)'):$(HOME)/.vmodules
 
-.PHONY: vmod-shim test fmt vet lsan tsan lint check-imports check-docs ext-probe drift-check drift-gate bridge-provenance check package clean
+# interop/interop.v and the const-only grapheme_dfa and unicode_quick_check
+# tables emit no line points. V 0.5.3 emits only function points for json/json.v.
+COVERAGE_FILES := codec.v compress/compress.v compress/deflate.v compress/dict.v \
+	compress/limits.v compress/lz4.v compress/snappy.v frame.v interop/abi.v \
+	interop/foreign_buffer.v interop/marshal.v interop/native_loader.v json/encoder.v \
+	json/f64_parse.v json/schema_validate.v json/tokenizer.v json/view.v reader.v \
+	schema/compat.v schema/fingerprint.v schema/reflect.v schema/schema.v \
+	schema_codec/cbor.v schema_codec/migration.v schema_codec/protobuf_wire.v \
+	schema_codec/schema_codec.v text/grapheme.v text/locale.v text/normalize.v \
+	text/profiles.v text/text.v text/unicode_tables.v text/unicode_u18_overrides.v \
+	text/utf8.v varint.v writer.v
+
+.PHONY: vmod-shim test coverage fmt vet lsan tsan lint check-imports check-docs ext-probe drift-check drift-gate bridge-provenance check package clean
 
 vmod-shim:
 	@mkdir -p '$(VMOD_ROOT)'
@@ -25,6 +37,15 @@ vmod-shim:
 
 test: vmod-shim
 	V='$(V)' VMODULES='$(VMODULES_PATH)' python3 tools/test.py
+
+coverage: vmod-shim
+	rm -rf -- .build/cover
+	mkdir -p .build/cover
+	V_C_ERROR_BUG_REPORT_DISABLED=1 VMODULES='$(VMODULES_PATH)' '$(V)' -coverage .build/cover test $(wildcard *_test.v) $(MODULE_DIRS)
+	'$(V)' cover --json .build/cover/report.json .build/cover
+	@expected=(); for file in $(COVERAGE_FILES); do \
+		path=$$(realpath -e -- "$$file"); expected+=(--expect "$$path"); \
+	done; python3 tools/check_v_coverage.py .build/cover/report.json --fail-under 50 "$${expected[@]}"
 
 fmt:
 	'$(V)' fmt -verify $(FMT_TARGETS)
