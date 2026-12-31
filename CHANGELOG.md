@@ -4,6 +4,8 @@ User-visible changes, newest release first.
 
 ## [Unreleased]
 
+## 0.3.3
+
 - **`codec.compress`:** speed up validated LZ4, Snappy, and DEFLATE back-references with bulk match copies; preserve dictionary, size, and memory-budget checks.
 - **Testing:** require 62% line coverage per instrumented library source file in Linux CI and add boundary tests for match copying, schema migration, JSON schema validation, and native-library loading.
 
