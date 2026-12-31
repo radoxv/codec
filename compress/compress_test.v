@@ -241,7 +241,7 @@ fn test_roundtrip_all_five_formats() {
 	}
 }
 
-fn test_encode_decode_into() {
+fn test_encode_decode_into_roundtrip_and_undersized_destination() {
 	lim := make_test_limits()
 	src := 'radoxv codec compress test payload repeated repeated repeated'.bytes()
 	defer {
